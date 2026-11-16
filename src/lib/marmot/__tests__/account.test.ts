@@ -38,6 +38,10 @@ function pkg(identifier = SLOT, nonCurrent = false): ListedKeyPackage {
     identifier,
     publicPackage: {
       leafNode: {
+        lifetime: {
+          notBefore: BigInt(Math.floor(Date.now() / 1000)) - 3600n,
+          notAfter: BigInt(Math.floor(Date.now() / 1000)) + 86400n,
+        },
         extensions: [makeLeafAppComponentsExtension(new Uint8Array(104))],
       },
     },
@@ -273,6 +277,24 @@ describe("account runtime and actions", () => {
     const { account, client } = fixture({ packages: [pkg()] });
     await account.start();
     expect(client.keyPackages.create).not.toHaveBeenCalled();
+  });
+
+  it("runs upkeep at startup when the published device package has expired", async () => {
+    const expired = pkg();
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    expired.publicPackage.leafNode.lifetime = {
+      notBefore: now - 100n,
+      notAfter: now - 1n,
+    };
+    const { account, client } = fixture({ packages: [expired] });
+    await account.start();
+    expect(client.keyPackages.ensurePublished).toHaveBeenCalledExactlyOnceWith({
+      relays: ["wss://outbox.test/"],
+      identifier: SLOT,
+    });
+    // The mocked old SDK still returns the expired entry; the app repairs it.
+    expect(client.keyPackages.create).toHaveBeenCalledOnce();
+    expect(client.keyPackages.purge).not.toHaveBeenCalled();
   });
 
   it("retries publication when a current package exists locally but was never published", async () => {

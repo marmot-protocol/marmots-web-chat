@@ -17,6 +17,8 @@ import type { AppMarmotClient } from "@/lib/marmot/types";
  * marmot-ts gap: `ensurePublished()` may select another locally stored slot and
  * returns a summary without publication events, so the durable list is checked
  * before deciding whether this browser still needs a publication.
+ * The precheck and post-ensure check also enforce signed lifetime validity;
+ * on older SDK releases, `create()` repairs an expired-package ensure no-op.
  * @param client - The account's Marmot client.
  * @param clientId - This browser's slot (`d` tag).
  * @param relays - Outbox relays to publish to.

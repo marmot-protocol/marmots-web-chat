@@ -5,6 +5,10 @@ import {
 } from "@internet-privacy/marmot-ts";
 import type { ListedKeyPackage } from "@internet-privacy/marmot-ts/client";
 import {
+  isLifetimeValid,
+  isLifetimeWithinCap,
+} from "@internet-privacy/marmot-ts/utils";
+import {
   isDefaultExtension,
   type CustomExtension,
 } from "@internet-privacy/marmot-ts/mls";
@@ -13,7 +17,7 @@ import { isLegacyKeyPackage } from "@/lib/marmot/key-package-slot";
 import type { KeyPackageSummary } from "@/lib/marmot/types";
 
 /**
- * Check signed media capabilities and a durable publication in this device's slot.
+ * Check signed lifetime/media capabilities and a durable publication in this device's slot.
  * @param pkg - A library-listed KeyPackage.
  * @param slot - This browser's persistent publication identifier.
  * @returns Whether this device already has a published media-v2 package.
@@ -30,6 +34,13 @@ export function isCurrentDevicePackage(
   )
     return false;
   try {
+    const lifetime = pkg.publicPackage.leafNode.lifetime;
+    if (
+      !lifetime ||
+      !isLifetimeWithinCap(lifetime) ||
+      !isLifetimeValid(lifetime)
+    )
+      return false;
     return (
       getAppComponents(
         pkg.publicPackage.leafNode.extensions.filter(
