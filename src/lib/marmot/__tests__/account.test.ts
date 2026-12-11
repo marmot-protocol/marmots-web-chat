@@ -1,19 +1,17 @@
 import {
-  GroupRumorHistory,
+  RumorDatabase,
   deserializeApplicationData,
   makeLeafAppComponentsExtension,
+  memoryGroupDatabase,
 } from "@internet-privacy/marmot-ts";
 import { EventStore } from "applesauce-core";
+import { AsyncRumorStore } from "applesauce-core/event-store";
 import { getEventHash, kinds, verifyRumor } from "applesauce-core/helpers";
 import type { NostrEvent } from "applesauce-core/helpers";
 import type { Rumor } from "applesauce-common/helpers/gift-wrap";
 import type { ListedKeyPackage } from "@internet-privacy/marmot-ts/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  InMemoryKeyValueStore,
-  KeyValueRumorHistoryBackend,
-} from "@internet-privacy/marmot-ts/extra";
-import { EMPTY } from "rxjs";
+import { EMPTY, firstValueFrom } from "rxjs";
 
 import { MarmotAccount } from "@/lib/marmot/account";
 import { leaveGroup } from "@/lib/marmot/actions/group-admin";
@@ -64,8 +62,11 @@ function fixture(
   let packages = options.packages ?? [];
   const groups = options.groups ?? [];
   const unsubscribe = vi.fn();
+  const listeners = new Map<string, Set<(...args: never[]) => void>>();
   const client = {
     keyPackages: {
+      on: vi.fn(),
+      off: vi.fn(),
       list: vi.fn(async () => packages),
       ensurePublished: vi.fn(async () => {
         const existing = packages.find(
@@ -97,9 +98,21 @@ function fixture(
         client.groups.loaded = groups;
         return groups;
       }),
-      on: vi.fn(),
-      off: vi.fn(),
-      connectAll: vi.fn(() => ({ unsubscribe })),
+      on: vi.fn((name: string, listener: (...args: never[]) => void) => {
+        if (!listeners.has(name)) listeners.set(name, new Set());
+        listeners.get(name)!.add(listener);
+      }),
+      off: vi.fn((name: string, listener: (...args: never[]) => void) => {
+        listeners.get(name)?.delete(listener);
+      }),
+      emit: (name: string, ...args: unknown[]) => {
+        for (const listener of listeners.get(name) ?? [])
+          (listener as (...args: unknown[]) => void)(...args);
+      },
+      listenerCount: () =>
+        [...listeners.values()].reduce((sum, set) => sum + set.size, 0),
+      connectAll: vi.fn(),
+      disconnectAll: vi.fn(),
       watch: async function* () {
         yield groups;
       },
@@ -109,6 +122,7 @@ function fixture(
       destroy: vi.fn(async () => {}),
     },
     invites: { listen: vi.fn(async () => ({ unsubscribe })) },
+    dispose: vi.fn(),
   };
   const directory = {
     outboxes: vi.fn(async () => ["wss://outbox.test"]),
@@ -159,18 +173,12 @@ function group(unsupported = false): AppGroup {
     status: "active",
     on: vi.fn(),
     off: vi.fn(),
-    history: new GroupRumorHistory(
-      new KeyValueRumorHistoryBackend(new InMemoryKeyValueStore()),
-    ),
+    store: new AsyncRumorStore({
+      database: new RumorDatabase(memoryGroupDatabase()),
+    }),
     dispose: vi.fn(),
     retryPendingPublication: vi.fn(async () => []),
     destroy: vi.fn(async () => {}),
-    media: {
-      getMedia: vi.fn(async () => ({
-        data: new Uint8Array([42]),
-        attachment: { mediaType: "image/png" },
-      })),
-    },
   } as unknown as AppGroup;
 }
 
@@ -183,14 +191,65 @@ describe("account runtime and actions", () => {
     const first = account.start();
     expect(account.start()).toBe(first);
     await first;
-    expect(client.groups.connectAll).toHaveBeenCalledOnce();
-    expect(account.groupsRestored$.value).toBe(true);
-    account.stop();
-    expect(client.groups.off).toHaveBeenCalledWith(
-      "unreadable",
-      expect.any(Function),
+    expect(client.groups.connectAll).toHaveBeenCalledExactlyOnceWith({
+      fallbackRelays: ["wss://bootstrap.test"],
+    });
+    // Connect before restoring so loadAll's groups go live as they load.
+    expect(client.groups.connectAll.mock.invocationCallOrder[0]).toBeLessThan(
+      client.groups.loadAll.mock.invocationCallOrder[0],
     );
+    expect(account.groupsRestored$.value).toBe(true);
+    expect(client.groups.listenerCount()).toBeGreaterThan(0);
+    account.stop();
+    expect(client.groups.disconnectAll).toHaveBeenCalledOnce();
+    expect(client.dispose).toHaveBeenCalledOnce();
+    expect(client.groups.listenerCount()).toBe(0);
     await expect(account.start()).rejects.toThrow("stopped");
+  });
+
+  it("reports saved groups that fail to load", async () => {
+    const { account, client } = fixture({ packages: [pkg()] });
+    client.groups.loadAll.mockImplementationOnce(async () => {
+      client.groups.emit(
+        "loadFailed",
+        new Uint8Array([0xde, 0xad, 0xbe, 0xef, 1]),
+        new Error("corrupt state"),
+      );
+      return [];
+    });
+    await account.start();
+    expect(account.notices$.value).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        text: expect.stringMatching(/deadbeef.*corrupt state/),
+      }),
+    );
+  });
+
+  it("reads the chat window from group.store and releases it when the group unloads", async () => {
+    const saved = group();
+    const { account, client } = fixture({
+      packages: [pkg()],
+      groups: [saved],
+    });
+    await account.start();
+    const message = {
+      kind: 9,
+      pubkey: PUBKEY,
+      content: "hi",
+      created_at: 1,
+      tags: [],
+    };
+    await saved.store.add({ ...message, id: getEventHash(message) });
+    const timeline = account.timeline(saved);
+    expect(account.timeline(saved)).toBe(timeline);
+    const state = await firstValueFrom(timeline.state$);
+    expect(state.messages.map((rumor) => rumor.content)).toEqual(["hi"]);
+    const complete = vi.fn();
+    timeline.state$.subscribe({ complete });
+    client.groups.emit("updated", []);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(account.timeline(saved)).not.toBe(timeline);
   });
 
   it("re-listens for invites only when the inbox list changes", async () => {
@@ -276,6 +335,10 @@ describe("account runtime and actions", () => {
   it("keeps an existing current device package and creates no duplicates", async () => {
     const { account, client } = fixture({ packages: [pkg()] });
     await account.start();
+    expect(client.keyPackages.ensurePublished).toHaveBeenCalledExactlyOnceWith({
+      relays: ["wss://outbox.test/"],
+      identifier: SLOT,
+    });
     expect(client.keyPackages.create).not.toHaveBeenCalled();
   });
 
@@ -292,8 +355,7 @@ describe("account runtime and actions", () => {
       relays: ["wss://outbox.test/"],
       identifier: SLOT,
     });
-    // The mocked old SDK still returns the expired entry; the app repairs it.
-    expect(client.keyPackages.create).toHaveBeenCalledOnce();
+    // marmot-ts 0.10's ensurePublished() replaces the expired package itself.
     expect(client.keyPackages.purge).not.toHaveBeenCalled();
   });
 
@@ -384,7 +446,7 @@ describe("account runtime and actions", () => {
     ).toBe(true);
   });
 
-  it("preserves unsupported groups, refuses sends, and disposes them on account teardown", async () => {
+  it("preserves unsupported groups, refuses sends, and disposes the client on account teardown", async () => {
     const saved = group(true);
     const { account, appClient, client } = fixture({
       packages: [pkg()],
@@ -398,7 +460,7 @@ describe("account runtime and actions", () => {
     );
     expect(client.groups.send).not.toHaveBeenCalled();
     account.stop();
-    expect(saved.dispose).toHaveBeenCalledOnce();
+    expect(client.dispose).toHaveBeenCalledOnce();
   });
 
   it("restores saved groups even when publishing a key package fails", async () => {
@@ -410,24 +472,6 @@ describe("account runtime and actions", () => {
     expect(
       account.notices$.value.some((line) => line.text === "relay offline"),
     ).toBe(true);
-  });
-
-  it("refuses a hash-only media cache hit without authenticated source evidence", async () => {
-    const saved = {
-      ...group(),
-      session: { mediaSourceForRumor: vi.fn(async () => undefined) },
-    } as unknown as AppGroup;
-    const { account } = fixture({ packages: [pkg()], groups: [saved] });
-    await expect(
-      account.media.download(
-        saved,
-        {
-          ciphertextSha256: "abc",
-        } as Parameters<MarmotAccount["media"]["download"]>[1],
-        "rumor-id",
-      ),
-    ).rejects.toThrow("source keys");
-    expect(saved.media.getMedia).not.toHaveBeenCalled();
   });
 
   it("retries retained commit publication when restoring an active group", async () => {
@@ -475,9 +519,10 @@ describe("account runtime and actions", () => {
       },
     ]);
     const peer = makeTestClient({
-      publish: async () => ({
-        "wss://relay.test": { ok: true, from: "wss://relay.test" },
-      }),
+      publish: async (relays) =>
+        Object.fromEntries(
+          relays.map((from) => [from, { ok: true, from }] as const),
+        ),
       request: async () => [],
       subscription: () => EMPTY,
       getUserInboxRelays: async () => [],

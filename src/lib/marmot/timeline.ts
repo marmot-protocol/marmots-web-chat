@@ -1,21 +1,19 @@
-import { RumorStore } from "applesauce-core/event-store";
 import { kinds, type Rumor } from "applesauce-core/helpers/event";
-import type { GroupRumorHistory } from "@internet-privacy/marmot-ts";
+import type { Filter } from "applesauce-core/helpers/filter";
 import {
   BehaviorSubject,
-  EMPTY,
+  Observable,
+  Subject,
   combineLatest,
-  from,
-  fromEvent,
-  merge,
-  type Subscription,
+  distinctUntilChanged,
+  of,
 } from "rxjs";
 import {
   catchError,
-  filter,
   map,
-  startWith,
+  shareReplay,
   switchMap,
+  takeUntil,
   tap,
 } from "rxjs/operators";
 
@@ -25,100 +23,106 @@ export interface PaginationState {
   exhausted: boolean;
 }
 
-const TIMELINE_KINDS = [kinds.ChatMessage, kinds.Reaction];
-const HISTORY_WINDOW = 50;
+/** The visible chat window and its loading state. */
+export interface TimelineState extends PaginationState {
+  /** Chat messages in the window, oldest first. */
+  messages: Rumor[];
+}
 
-/** Callbacks for projecting local history. */
+/** The part of `group.store` (an applesauce `AsyncRumorStore`) the window reads. */
+export interface TimelineSource {
+  timeline(filters: Filter): Observable<Rumor[]>;
+}
+
+/** Callbacks for the history window. */
 export interface GroupTimelineOptions {
-  onChange?: () => void;
   onError: (error: unknown) => void;
 }
 
+const HISTORY_WINDOW = 50;
+
+interface LoadedWindow {
+  rumors: Rumor[];
+  limit: number;
+  exhausted: boolean;
+}
+
 /**
- * Project library-owned history into a RumorStore for reactive chat rendering.
- * RxJS switches away from stale reads and owns listener cleanup. History remains
- * authoritative, including fork retractions and clears.
+ * A growing window of a group's chat messages over `group.store`. The store's
+ * live timeline already applies inserts and removals (fork retractions,
+ * disappearing-message expiry, purges), so this class only owns the window
+ * size. Loading older messages re-queries with a larger limit instead of a
+ * timestamp cursor, so messages sharing a boundary second are never skipped.
+ * The store is read only while someone subscribes; the window size persists.
  */
 export class GroupTimeline {
-  readonly store = new RumorStore();
-  /** Loading state for the local history window, for reactive UI. */
-  readonly pagination$ = new BehaviorSubject<PaginationState>({
-    loadingOlder: false,
-    exhausted: false,
-  });
+  /** The window, oldest first, plus loading state; emits after the first read. */
+  readonly state$: Observable<TimelineState>;
+  /** Chat messages in the window, oldest first. */
+  readonly messages$: Observable<Rumor[]>;
+  /** Loading state for the window. */
+  readonly pagination$: Observable<PaginationState>;
   readonly #limit$ = new BehaviorSubject(HISTORY_WINDOW);
-  readonly #subscription: Subscription;
-  readonly #options: GroupTimelineOptions;
+  readonly #disposed$ = new Subject<void>();
+  #current?: TimelineState;
   #closed = false;
-  #loadingOlder = false;
-  #exhausted = false;
 
-  constructor(history: GroupRumorHistory, options: GroupTimelineOptions) {
-    this.#options = options;
-    const changes$ = merge(
-      fromEvent<Rumor>(history, "rumor").pipe(
-        filter((rumor) => TIMELINE_KINDS.includes(rumor.kind)),
+  constructor(store: TimelineSource, options: GroupTimelineOptions) {
+    let last: LoadedWindow = { rumors: [], limit: 0, exhausted: false };
+    const loaded$ = this.#limit$.pipe(
+      switchMap((limit) => {
+        let exhausted: boolean | undefined;
+        return store.timeline({ kinds: [kinds.ChatMessage], limit }).pipe(
+          map((rumors) => {
+            // Only the initial read says whether older rows exist; live
+            // inserts grow the window and removals never refill it. Changes
+            // landing during that read are folded into the first emission,
+            // so a removal then can mark a full window exhausted (rare).
+            exhausted ??= rumors.length < limit;
+            return (last = { rumors, limit, exhausted });
+          }),
+          catchError((error) => {
+            options.onError(error);
+            return of((last = { ...last, limit }));
+          }),
+        );
+      }),
+    );
+    this.state$ = combineLatest([this.#limit$, loaded$]).pipe(
+      map(([requested, loaded]) => ({
+        // Database timelines are newest first.
+        messages: [...loaded.rumors].reverse(),
+        exhausted: loaded.exhausted,
+        loadingOlder: requested !== loaded.limit,
+      })),
+      tap((state) => (this.#current = state)),
+      takeUntil(this.#disposed$),
+      shareReplay({ bufferSize: 1, refCount: true }),
+    );
+    this.messages$ = this.state$.pipe(map((state) => state.messages));
+    this.pagination$ = this.state$.pipe(
+      map(({ loadingOlder, exhausted }) => ({ loadingOlder, exhausted })),
+      distinctUntilChanged(
+        (a, b) =>
+          a.loadingOlder === b.loadingOlder && a.exhausted === b.exhausted,
       ),
-      fromEvent<string>(history, "removed").pipe(
-        tap((id) => this.store.remove(id)),
-      ),
-      fromEvent(history, "cleared").pipe(
-        tap(() => this.store.removeByFilters({})),
-      ),
-    ).pipe(startWith(undefined));
-
-    this.#subscription = combineLatest([this.#limit$, changes$])
-      .pipe(
-        switchMap(([limit]) =>
-          from(history.queryRumors({ kinds: TIMELINE_KINDS, limit })).pipe(
-            map((rumors) => ({ rumors, limit })),
-            catchError((error) => {
-              this.#loadingOlder = false;
-              options.onError(error);
-              this.#changed();
-              return EMPTY;
-            }),
-          ),
-        ),
-      )
-      .subscribe(({ rumors, limit }) => {
-        const ids = new Set(rumors.map((rumor) => rumor.id));
-        for (const existing of this.store.getTimeline({})) {
-          if (!ids.has(existing.id)) this.store.remove(existing.id);
-        }
-        for (const rumor of rumors) this.store.add(rumor);
-        this.#exhausted = rumors.length < limit;
-        this.#loadingOlder = false;
-        this.#changed();
-      });
+    );
   }
 
-  #changed(): void {
-    if (this.#closed) return;
-    this.pagination$.next(this.pagination);
-    this.#options.onChange?.();
-  }
-
-  /** A copy of loading state, safe to include in a UI snapshot. */
-  get pagination(): PaginationState {
-    return { loadingOlder: this.#loadingOlder, exhausted: this.#exhausted };
-  }
-
-  /** Expand the window instead of skipping messages with equal timestamps. */
+  /** Grow the window by one page; ignored while loading or when exhausted. */
   loadOlder(): void {
-    if (this.#closed || this.#loadingOlder || this.#exhausted) return;
-    this.#loadingOlder = true;
-    this.#changed();
+    const current = this.#current;
+    if (this.#closed || !current || current.loadingOlder || current.exhausted)
+      return;
     this.#limit$.next(this.#limit$.value + HISTORY_WINDOW);
   }
 
-  /** Detach idle listeners immediately and ignore late promise completions. */
+  /** Complete every subscriber and stop reading the store. */
   dispose(): void {
     if (this.#closed) return;
     this.#closed = true;
-    this.#subscription.unsubscribe();
+    this.#disposed$.next();
+    this.#disposed$.complete();
     this.#limit$.complete();
-    this.pagination$.complete();
-    this.store.dispose();
   }
 }

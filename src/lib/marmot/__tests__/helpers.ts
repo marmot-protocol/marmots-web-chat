@@ -1,24 +1,20 @@
 import { PrivateKeySigner } from "applesauce-signers";
-import {
-  GroupMediaStore,
-  GroupRumorHistory,
-  MarmotClient,
-} from "@internet-privacy/marmot-ts";
-import {
-  KeyValueRumorHistoryBackend,
-  InMemoryKeyValueStore,
-} from "@internet-privacy/marmot-ts/extra";
+import { MarmotClient, memoryDatabase } from "@internet-privacy/marmot-ts";
 import type {
   MarmotClientOptions,
   NostrNetworkInterface,
 } from "@internet-privacy/marmot-ts/client";
 
-/** Construct a real client with isolated in-memory storage for integration tests. */
+/**
+ * Construct a real client with an isolated in-memory database for integration
+ * tests. Pass the same `database` (and `signer`) to simulate a restart.
+ * @param network - Local transport the client publishes to and reads from.
+ * @param overrides - Client options replacing the test defaults.
+ * @returns A client that has not connected any groups.
+ */
 export function makeTestClient(
   network: NostrNetworkInterface,
-  overrides: Partial<
-    MarmotClientOptions<GroupRumorHistory, GroupMediaStore>
-  > = {},
+  overrides: Partial<MarmotClientOptions> = {},
 ) {
   const local = new PrivateKeySigner();
   // Deliberately hide raw key access, as a NIP-07 / NIP-46 signer would.
@@ -31,14 +27,7 @@ export function makeTestClient(
     signer,
     network,
     clientId: "bb".repeat(32),
-    groupStateStore: new InMemoryKeyValueStore(),
-    keyPackageStore: new InMemoryKeyValueStore(),
-    inviteStore: new InMemoryKeyValueStore(),
-    historyFactory: () =>
-      new GroupRumorHistory(
-        new KeyValueRumorHistoryBackend(new InMemoryKeyValueStore()),
-      ),
-    mediaFactory: () => new GroupMediaStore(),
+    database: memoryDatabase(),
     ...overrides,
   });
 }

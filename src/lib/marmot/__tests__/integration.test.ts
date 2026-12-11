@@ -3,8 +3,9 @@ import { PrivateKeySigner } from "applesauce-signers";
 import { EMPTY } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 import {
-  getGroupMembers,
+  getGroupMemberPubkeys,
   encryptedMediaBlossomDefault,
+  memoryDatabase,
   StaleMediaPreparationError,
 } from "@internet-privacy/marmot-ts";
 import {
@@ -14,7 +15,6 @@ import {
   createApplicationMessageIntent,
   Proposals,
 } from "@internet-privacy/marmot-ts/client";
-import { InMemoryKeyValueStore } from "@internet-privacy/marmot-ts/extra";
 import type {
   NostrNetworkInterface,
   MediaBlobTransport,
@@ -22,6 +22,7 @@ import type {
 
 import legacyGroup from "./fixtures/group-v0.7.json";
 import { updateGroupInfo } from "@/lib/marmot/actions/group-admin";
+import { runV09Migration } from "@/lib/marmot/migrate-v09";
 
 import { makeTestClient } from "./helpers";
 
@@ -36,6 +37,15 @@ function testNetwork(events: NostrEvent[] = []): NostrNetworkInterface {
     request: async () => [],
     subscription: () => EMPTY,
     getUserInboxRelays: async () => ["wss://inbox.test"],
+  };
+}
+
+/** A v0.9-style key-value store (and migration marker) over a plain Map. */
+function legacyReader<T>(data: Map<string, unknown>) {
+  return {
+    getItem: async (key: string) => (data.get(key) as T | undefined) ?? null,
+    setItem: async (key: string, value: unknown) => data.set(key, value),
+    keys: async () => [...data.keys()],
   };
 }
 
@@ -106,18 +116,26 @@ describe("current marmot protocol integration", () => {
     expect(pkg.published).toHaveLength(1);
   });
 
-  it("loads an actual 0.7.0 stored group and continues messaging on the current version", async () => {
-    const groupStateStore = new InMemoryKeyValueStore<Uint8Array>();
-    await groupStateStore.setItem(
-      legacyGroup.groupId,
-      Uint8Array.from(atob(legacyGroup.state), (char) => char.charCodeAt(0)),
-    );
+  it("migrates an actual 0.7.0 stored group and continues messaging on the current version", async () => {
+    const legacy = new Map<string, unknown>([
+      [
+        legacyGroup.groupId,
+        Uint8Array.from(atob(legacyGroup.state), (char) => char.charCodeAt(0)),
+      ],
+    ]);
+    const database = memoryDatabase();
+    const report = await runV09Migration({
+      source: { groupStateStore: legacyReader<Uint8Array>(legacy) },
+      target: database,
+      marker: { read: () => null, write: () => true },
+    });
+    expect(report?.groups.map((group) => group.status)).toEqual(["migrated"]);
     const signer = new PrivateKeySigner(
       Uint8Array.from(legacyGroup.testSecretKey.match(/../g)!, (byte) =>
         parseInt(byte, 16),
       ),
     );
-    const client = makeTestClient(testNetwork(), { groupStateStore, signer });
+    const client = makeTestClient(testNetwork(), { database, signer });
     const [group] = await client.groups.loadAll();
     try {
       expect(group.groupData?.name).toBe("Saved with 0.7.0");
@@ -131,7 +149,7 @@ describe("current marmot protocol integration", () => {
           }),
         ),
       );
-      expect((await group.history.queryRumors({ kinds: [9] }))[0].content).toBe(
+      expect((await group.store.getTimeline({ kinds: [9] }))[0].content).toBe(
         "Upgraded successfully",
       );
     } finally {
@@ -141,10 +159,7 @@ describe("current marmot protocol integration", () => {
 
   it("decrypts source-bound media after a commit and restart, and rejects stale sends", async () => {
     const network = testNetwork();
-    const groupStateStore = new InMemoryKeyValueStore<Uint8Array>();
-    const ingestStateStore = new InMemoryKeyValueStore<Uint8Array>();
-    const rewindStore = new InMemoryKeyValueStore<Uint8Array>();
-    const stores = { groupStateStore, ingestStateStore, rewindStore };
+    const stores = { database: memoryDatabase() };
     const client = makeTestClient(network, stores);
     const blobs = new Map<string, Uint8Array>();
     const transport: MediaBlobTransport = {
@@ -207,11 +222,7 @@ describe("current marmot protocol integration", () => {
   it("retries the original pending commit after an uncertain publication and restart", async () => {
     const events: NostrEvent[] = [];
     const network = testNetwork(events);
-    const stores = {
-      groupStateStore: new InMemoryKeyValueStore<Uint8Array>(),
-      ingestStateStore: new InMemoryKeyValueStore<Uint8Array>(),
-      rewindStore: new InMemoryKeyValueStore<Uint8Array>(),
-    };
+    const stores = { database: memoryDatabase() };
     const client = makeTestClient(network, stores);
     const group = await client.groups.create("Pending commit", {
       relays: ["wss://relay.test"],
@@ -304,7 +315,9 @@ describe("current marmot protocol integration", () => {
     expect(joined.state.groupContext.epoch).toBe(
       group.state.groupContext.epoch,
     );
-    expect(getGroupMembers(joined.state)).toEqual(getGroupMembers(group.state));
+    expect(getGroupMemberPubkeys(joined.state)).toEqual(
+      getGroupMemberPubkeys(group.state),
+    );
     joined.dispose();
     group.dispose();
   });

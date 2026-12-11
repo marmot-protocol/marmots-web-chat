@@ -1,4 +1,3 @@
-import { encryptedMediaBlossomDefault } from "@internet-privacy/marmot-ts";
 import { Proposals } from "@internet-privacy/marmot-ts/client";
 import type { Proposal } from "@internet-privacy/marmot-ts/mls";
 
@@ -88,7 +87,8 @@ export async function removeMember(
 }
 
 /**
- * Enable or update encrypted media (component `0x800b`) with the given Blossom servers (admin only).
+ * Enable encrypted media, or replace its Blossom servers (admin only). Files are
+ * uploaded to every listed server; older attachments keep their own locators.
  * @param client - The account's Marmot client.
  * @param group - Group to update.
  * @param baseUrls - Blossom server URLs; blanks are ignored.
@@ -101,11 +101,11 @@ export async function setGroupMediaPolicy(
   requireAdmin(group, await client.signer.getPublicKey());
   const urls = baseUrls.map((u) => u.trim()).filter(Boolean);
   if (!urls.length) throw new Error("provide at least one Blossom server URL");
-  const [proposal] = await Proposals.proposeSetEncryptedMediaPolicy(
-    encryptedMediaBlossomDefault(urls),
-  )(group.session.proposalContext());
-  if (!proposal) return;
-  await client.groups.commit(group.id, { extraProposals: [proposal] });
+  const extraProposals = await Proposals.proposeSetMediaEndpoints(urls)(
+    group.session.proposalContext(),
+  );
+  if (!extraProposals.length) return;
+  await client.groups.commit(group.id, { extraProposals });
 }
 
 /**

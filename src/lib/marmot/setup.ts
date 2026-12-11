@@ -1,12 +1,8 @@
 import type { IAccount } from "applesauce-accounts";
-import { bytesToHex, relaySet } from "applesauce-core/helpers";
-import type { Rumor } from "applesauce-common/helpers/gift-wrap";
+import { relaySet } from "applesauce-core/helpers";
 import {
   DEFAULT_CONVERGENCE_POLICY,
-  GroupMediaStore,
-  GroupRumorHistory,
   MarmotClient,
-  type StoredMedia,
 } from "@internet-privacy/marmot-ts";
 import {
   AuditEmitter,
@@ -14,7 +10,10 @@ import {
   deriveEngineId,
   type AuditContextOptions,
 } from "@internet-privacy/marmot-ts/audit";
-import { KeyValueRumorHistoryBackend } from "@internet-privacy/marmot-ts/extra";
+import {
+  indexedDBDatabase,
+  indexedDBMediaCache,
+} from "@internet-privacy/marmot-ts/databases/indexeddb";
 
 import { eventStore, pool } from "@/lib/nostr";
 import {
@@ -36,8 +35,10 @@ import {
 import { Directory } from "@/lib/marmot/discovery";
 import { getKeyPackageSlot } from "@/lib/marmot/key-package-slot";
 import { MarmotNetwork } from "@/lib/marmot/network";
-import { PrefixedKeyValueStore } from "@/lib/marmot/prefixed-store";
-import { makeStore } from "@/lib/marmot/stores";
+import {
+  describeV09MigrationIssues,
+  migrateV09Account,
+} from "@/lib/marmot/migrate-v09";
 import { MarmotAccount } from "@/lib/marmot/account";
 
 /** Stable per-browser slot so devices do not replace each other's packages. */
@@ -85,23 +86,32 @@ export async function createAccount(
     account.signer,
   );
 
-  // One shared messages store; each group scoped to `${groupHex}:`.
-  const messagesStore = makeStore<Rumor>(pubkey, "messages");
-  const historyFactory = GroupRumorHistory.makeFactory(
-    (groupId) =>
-      new KeyValueRumorHistoryBackend(
-        new PrefixedKeyValueStore(messagesStore, bytesToHex(groupId) + ":"),
-      ),
-  );
+  // One IndexedDB database per account (`marmot:<pubkey>:account`) plus one
+  // per group (`marmot:<pubkey>:group:<id>`). The prefix matches the name of
+  // the account's v0.9 LocalForage database, which the adapter never opens.
+  // Downloaded media is cached decrypted in `marmot:<pubkey>:media`; reads
+  // still verify ciphertext, attachment metadata and source state first.
+  const prefix = `marmot:${pubkey}`;
+  const database = indexedDBDatabase({ prefix });
+  const mediaCache = indexedDBMediaCache({ prefix });
 
-  // One shared media store; each group scoped to `${groupHex}:`. Decrypted
-  // plaintext cache is application-owned. Reads still verify ciphertext,
-  // attachment metadata, and authenticated source state before displaying it.
-  const mediaStore = makeStore<StoredMedia>(pubkey, "media");
-  const mediaFactory = (groupId: Uint8Array) =>
-    new GroupMediaStore(
-      new PrefixedKeyValueStore(mediaStore, bytesToHex(groupId) + ":"),
+  // Copy v0.9 data once, before the client opens the database. The old data
+  // stays in place; a run that started is never repeated (only a start that
+  // timed out waiting for another tab's run retries), so failures surface as
+  // notices instead.
+  let migrationIssues: string[] = [];
+  try {
+    const report = await migrateV09Account(
+      pubkey,
+      database,
+      relaySet(extraRelays$.value, lookupRelays$.value),
     );
+    if (report) migrationIssues = describeV09MigrationIssues(report);
+  } catch (error) {
+    migrationIssues = [
+      `Could not migrate data from the previous version: ${error instanceof Error ? error.message : String(error)}`,
+    ];
+  }
 
   // Opt-in forensic audit logging. When enabled, a per-account+device JSONL
   // recorder is wired into the marmot client; the source-context row carries the
@@ -148,10 +158,9 @@ export async function createAccount(
   }
 
   // Developer debug mode: configure the engine to retain and process
-  // EVERYTHING, the same way the `marmot-tunnels` debugger does. A dedicated
-  // `rewind` store persists each group's full fork-history tree so it survives a
-  // reload; the convergence policy keeps forks of any age eligible and never
-  // expires an app-payload witness; and the ingestion pool holds undecryptable
+  // EVERYTHING, the same way the `marmot-tunnels` debugger does. Fork history
+  // is always persisted in the group database; the convergence policy keeps
+  // forks of any age eligible and never expires an app-payload witness; and the ingestion pool holds undecryptable
   // events indefinitely for retry. Disabled accounts use the library defaults
   // (bounded retention with durable recovery and delivery evidence).
   const debug = debugMode$.value;
@@ -171,19 +180,13 @@ export async function createAccount(
     network,
     audit,
     auditContext,
-    groupStateStore: makeStore(pubkey, "groups"),
-    keyPackageStore: makeStore(pubkey, "keypackages"),
-    inviteStore: makeStore(pubkey, "invites"),
-    ingestStateStore: makeStore<Uint8Array>(pubkey, "ingest"),
-    rewindStore: makeStore<Uint8Array>(pubkey, "rewind"),
-    removedMarkerStore: makeStore<boolean>(pubkey, "removed"),
-    historyFactory,
-    mediaFactory,
+    database,
+    mediaCache,
     clientId: CLIENT_ID,
     ...debugRetention,
   });
 
-  return new MarmotAccount({
+  const marmotAccount = new MarmotAccount({
     client,
     network,
     directory,
@@ -198,4 +201,6 @@ export async function createAccount(
     lookupRelays: () => lookupRelays$.value,
     initialProfileName: newAccount?.name?.trim() || undefined,
   });
+  for (const issue of migrationIssues) marmotAccount.notify(issue, "warn");
+  return marmotAccount;
 }

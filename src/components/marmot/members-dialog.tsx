@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { getGroupMembers } from "@internet-privacy/marmot-ts";
+import { getGroupMemberPubkeys } from "@internet-privacy/marmot-ts";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,7 +37,10 @@ export function MembersDialog({
 
   // useGroup re-renders on stateChanged; derive from the current state.
   const state = group?.state;
-  const members = useMemo(() => (state ? getGroupMembers(state) : []), [state]);
+  const members = useMemo(
+    () => (state ? getGroupMemberPubkeys(state) : []),
+    [state],
+  );
   const unique = useMemo(() => [...new Set(members)], [members]);
 
   return (

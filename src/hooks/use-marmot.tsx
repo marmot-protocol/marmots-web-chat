@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { RumorStore } from "applesauce-core/event-store";
 import { use$ } from "applesauce-react/hooks";
 
 import type { ListedKeyPackage } from "@internet-privacy/marmot-ts/client";
@@ -22,6 +21,9 @@ import type {
 } from "@/lib/marmot/types";
 import type { PaginationState } from "@/lib/marmot/timeline";
 import { useAsyncIterable } from "./use-async-iterable";
+
+/** A group's private message store: an applesauce `AsyncRumorStore`. */
+export type GroupStore = AppGroup["store"];
 
 const AccountContext = createContext<MarmotAccount | null>(null);
 
@@ -98,36 +100,44 @@ export function useGroup(
 }
 
 /**
- * The group's local history window and its loading state.
+ * The group's chat window over `group.store` and its loading state. The window
+ * grows with `loadOlder`; the library's store applies new messages, fork
+ * retractions and disappearing-message deletions live.
  * @param group - A loaded group.
- * @returns The timeline's RumorStore, pagination, and a loader for older messages.
- * @example const { store, pagination, loadOlder } = useGroupTimeline(group);
+ * @returns The window's pagination state (undefined until the first read)
+ * and a loader for older messages. Read the messages with `useGroupMessages`.
+ * @example
+ * const { pagination, loadOlder } = useGroupTimeline(group);
+ * <Button disabled={pagination?.loadingOlder} onClick={loadOlder} />
  */
-export function useGroupTimeline(group: AppGroup | null | undefined) {
+export function useGroupTimeline(group: AppGroup | null | undefined): {
+  pagination: PaginationState | undefined;
+  loadOlder: () => void;
+} {
   const account = useMarmotAccount();
   const timeline = group && account ? account.timeline(group) : undefined;
-  const pagination = use$(() => timeline?.pagination$, [timeline]) as
-    PaginationState | undefined;
+  const pagination = use$(() => timeline?.pagination$, [timeline]);
   return {
-    store: timeline?.store,
     pagination,
-    loadOlder: () => timeline?.loadOlder(),
+    loadOlder: useCallback(() => timeline?.loadOlder(), [timeline]),
   };
 }
 
 /**
- * A group's private RumorStore, resolved without subscribing to group changes.
- * Cheap enough for per-message hooks.
+ * A group's private message store (`group.store`, an applesauce
+ * `AsyncRumorStore`), resolved without subscribing to group changes. Cheap
+ * enough for per-message hooks.
  * @param groupId - Hex group ID.
  * @returns The store, when the group is loaded.
- * @example const store = useGroupStore(groupId);
+ * @example
+ * const store = useGroupStore(groupId);
+ * const parent = use$(() => store?.event(parentId), [store, parentId]);
  */
 export function useGroupStore(
   groupId: string | undefined,
-): RumorStore | undefined {
+): GroupStore | undefined {
   const account = useMarmotAccount();
-  const group = groupId ? account?.findGroup(groupId) : undefined;
-  return group && account ? account.timeline(group).store : undefined;
+  return groupId ? account?.findGroup(groupId)?.store : undefined;
 }
 
 /**
@@ -138,9 +148,9 @@ export function useGroupStore(
 export function useKeyPackages(): ListedKeyPackage[] {
   const client = useMarmotClient();
   return useAsyncIterable<ListedKeyPackage[]>(
-    () =>
+    (signal) =>
       client
-        ? client.keyPackages.watchKeyPackages()
+        ? client.keyPackages.watchKeyPackages({ signal })
         : (async function* () {})(),
     [],
     [client],
@@ -155,7 +165,8 @@ export function useKeyPackages(): ListedKeyPackage[] {
 export function useWatchedInvites(): InviteEntry[] {
   const client = useMarmotClient();
   return useAsyncIterable<InviteEntry[]>(
-    () => (client ? client.watchInvites() : (async function* () {})()),
+    (signal) =>
+      client ? client.watchInvites({ signal }) : (async function* () {})(),
     [],
     [client],
   );

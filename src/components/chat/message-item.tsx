@@ -53,11 +53,15 @@ export const MessageItem = memo(function MessageItem({
     return [...map.entries()];
   }, [reactions]);
 
+  // `client.media` addresses an attachment by its position among `imeta` tags.
   const attachments = useMemo(
     () =>
       message.tags
-        .map(parseHistoricalMediaImetaTag)
-        .filter((attachment) => attachment !== null),
+        .filter((tag) => tag[0] === "imeta")
+        .flatMap((tag, index) => {
+          const attachment = parseHistoricalMediaImetaTag(tag);
+          return attachment ? [{ attachment, index }] : [];
+        }),
     [message.tags],
   );
 
@@ -138,11 +142,12 @@ export const MessageItem = memo(function MessageItem({
             )}
             {attachments.length > 0 && (
               <div className="flex flex-col gap-1.5 py-0.5">
-                {attachments.map((attachment) => (
+                {attachments.map(({ attachment, index }) => (
                   <MediaAttachmentView
-                    key={attachment.ciphertextSha256}
+                    key={index}
                     groupId={groupId}
                     attachment={attachment}
+                    attachmentIndex={index}
                     rumorId={message.id}
                     mine={mine}
                     pending={!!delivery && delivery.status !== "sent"}

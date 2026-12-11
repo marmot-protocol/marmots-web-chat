@@ -3,14 +3,19 @@ import { useEffect, useRef, useState } from "react";
 /**
  * Consume an async iterable (e.g. an `async *` generator) into React state.
  *
- * The bridge that lets marmot-ts's async generators — `client.groups.watch()`
+ * The bridge that lets marmot-ts's async generators — `watchKeyPackages()`
  * and `watchInvites()` — drive a React tree: every yielded value becomes a
- * state update, and the generator is `return()`-ed on unmount so its `finally`
- * runs (detaching the library's internal listeners). `factory` is re-invoked
- * only when `deps` change.
+ * state update. On unmount the signal passed to `factory` is aborted (marmot-ts
+ * watchers stop at once on it) and the generator is `return()`-ed so its
+ * `finally` runs. `factory` is re-invoked only when `deps` change.
+ * @param factory - Creates the iterable; pass `signal` to watchers that accept it.
+ * @param initial - Value before the first yield.
+ * @param deps - Recreate the iterable when these change.
+ * @returns The latest yielded value.
+ * @example const invites = useAsyncIterable((signal) => client.watchInvites({ signal }), [], [client]);
  */
 export function useAsyncIterable<T>(
-  factory: () => AsyncIterable<T>,
+  factory: (signal: AbortSignal) => AsyncIterable<T>,
   initial: T,
   deps: React.DependencyList = [],
 ): T {
@@ -20,7 +25,8 @@ export function useAsyncIterable<T>(
 
   useEffect(() => {
     let active = true;
-    const iterator = factoryRef.current()[Symbol.asyncIterator]();
+    const abort = new AbortController();
+    const iterator = factoryRef.current(abort.signal)[Symbol.asyncIterator]();
 
     (async () => {
       try {
@@ -36,6 +42,7 @@ export function useAsyncIterable<T>(
 
     return () => {
       active = false;
+      abort.abort();
       void iterator.return?.(undefined);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

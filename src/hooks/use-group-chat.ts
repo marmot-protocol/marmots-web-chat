@@ -1,29 +1,26 @@
 import { getEventPointerFromQTag } from "applesauce-core/helpers/pointers";
 import { getNip10References } from "applesauce-common/helpers/threading";
-import { useMemo } from "react";
 import { kinds, type Rumor } from "applesauce-core/helpers/event";
 import { use$ } from "applesauce-react/hooks";
 
-import { useGroupStore } from "./use-marmot";
+import { useGroupStore, useMarmotAccount } from "./use-marmot";
 
 /**
- * Read oldest-first private chat rumors for a group.
- * @param groupId - Group whose private store to observe.
+ * Read the group's chat window, oldest first: the latest messages plus any
+ * pages loaded with `useGroupTimeline(group).loadOlder`. Removals from the
+ * library's store (fork retractions, expired disappearing messages) drop out live.
+ * @param groupId - Group whose chat window to observe.
  * @returns The loaded chat window, updated reactively.
  * @example const messages = useGroupMessages(groupId);
  */
 export function useGroupMessages(groupId: string | undefined): Rumor[] {
-  const store = useGroupStore(groupId);
-  const timeline = use$(
-    () => (store ? store.timeline({ kinds: [kinds.ChatMessage] }) : undefined),
-    [store],
-  );
-  return useMemo(
-    () =>
-      timeline ? [...timeline].sort((a, b) => a.created_at - b.created_at) : [],
-    [timeline],
-  );
+  const account = useMarmotAccount();
+  const group = groupId ? account?.findGroup(groupId) : undefined;
+  const timeline = group && account ? account.timeline(group) : undefined;
+  return use$(() => timeline?.messages$, [timeline]) ?? EMPTY_MESSAGES;
 }
+
+const EMPTY_MESSAGES: Rumor[] = [];
 
 /**
  * Read the parent using Applesauce's NIP-C7 pointer and NIP-10 helpers.

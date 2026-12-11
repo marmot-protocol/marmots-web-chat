@@ -1,24 +1,19 @@
-import { ChatMessageFactory } from "applesauce-common/factories";
-import type { Rumor } from "applesauce-core/helpers/event";
 import {
   BLOSSOM_LOCATOR_KIND,
-  StaleMediaPreparationError,
   deriveMediaEncryptionKeyV1,
   decryptMediaFileV1,
   mediaSourceStateToken,
   type HistoricalMediaAttachment,
+  type MediaSendFile,
 } from "@internet-privacy/marmot-ts";
-import {
-  prepareMediaMessage,
-  createBlossomMediaTransport,
-  downloadMediaAttachment,
-  createApplicationMessageIntent,
-} from "@internet-privacy/marmot-ts/client";
 
-import type { AppGroup } from "@/lib/marmot/types";
+import type { AppGroup, AppMarmotClient } from "@/lib/marmot/types";
 
 /** Suggested Blossom servers when enabling encrypted media on a group. */
 export const DEFAULT_BLOSSOM_SERVERS = ["https://blossom.primal.net"];
+
+/** The 0.9 app's download cap, kept for historical v1 attachments only. */
+const HISTORICAL_V1_MAX_BYTES = 32 * 1024 * 1024;
 
 /** Best-effort `<width>x<height>` render hint for an image file. */
 async function imageDimensions(file: File): Promise<string | undefined> {
@@ -34,123 +29,86 @@ async function imageDimensions(file: File): Promise<string | undefined> {
 }
 
 /**
- * Account-scoped attachment preparation and downloads. MLS state, source evidence,
- * policy validation and cryptography stay in marmot-ts; this class owns only
- * browser metadata, cancellation and the source guard carried through UI retries.
+ * Describe a browser file for `client.media.send()`, adding an image size hint.
+ * @param file - File picked or dropped by the user.
+ * @returns The file with its name, media type and optional dimensions.
  */
-export class GroupMedia {
-  readonly #signal: AbortSignal;
-  readonly #prepared = new WeakMap<
-    Rumor,
-    Awaited<ReturnType<typeof prepareMediaMessage>>["intent"]
-  >();
+export async function toMediaSendFile(file: File): Promise<MediaSendFile> {
+  return {
+    data: file,
+    filename: file.name,
+    type: file.type || "application/octet-stream",
+    dim: await imageDimensions(file),
+  };
+}
 
-  constructor(signal: AbortSignal) {
-    this.#signal = signal;
-  }
+/**
+ * Whether an attachment uses the pre-0.7 `encrypted-media-v1` format.
+ * @param attachment - Parsed historical or current attachment.
+ * @returns True for v1 attachments, which `client.media` reports as invalid.
+ */
+export function isHistoricalV1Attachment(
+  attachment: HistoricalMediaAttachment,
+): boolean {
+  return attachment.version === "encrypted-media-v1";
+}
 
-  /** Prepare a fresh upload, retaining its guarded intent until this rumor is released. */
-  async prepare(
-    group: AppGroup,
-    file: File,
-    caption?: string,
-    replyTo?: { id: string; pubkey: string },
-  ): Promise<Rumor> {
-    let message = ChatMessageFactory.create(caption);
-    if (replyTo)
-      message = message.replyTo({ id: replyTo.id, author: replyTo.pubkey });
-    const draft = await message;
-    const prepared = await prepareMediaMessage(
-      group,
-      [
-        {
-          blob: file,
-          metadata: {
-            filename: file.name,
-            type: file.type || "application/octet-stream",
-            dim: await imageDimensions(file),
-          },
-        },
-      ],
-      {
-        transport: createBlossomMediaTransport({ signer: group.signer }),
-        caption: draft.content,
-        tags: [["client_nonce", crypto.randomUUID()], ...draft.tags],
-        signal: this.#signal,
-      },
-    );
-    this.#prepared.set(prepared.rumor, prepared.intent);
-    return prepared.rumor;
-  }
-
-  /** Reuse the original source guard; an unknown attachment must be prepared again. */
-  intentFor(rumor: Rumor): ReturnType<typeof createApplicationMessageIntent> {
-    const prepared = this.#prepared.get(rumor);
-    if (prepared) return prepared;
-    if (rumor.tags.some((tag) => tag[0] === "imeta"))
-      throw new StaleMediaPreparationError();
-    return createApplicationMessageIntent(rumor);
-  }
-
-  /** Verify a historical or current attachment against its authenticated source state. */
-  async download(
-    group: AppGroup,
-    attachment: HistoricalMediaAttachment,
-    rumorId: string,
-    signal?: AbortSignal,
-  ): Promise<{ data: Uint8Array; mediaType: string }> {
-    const sourceParent = await group.session.mediaSourceForRumor(rumorId);
-    if (!sourceParent)
-      throw new Error("This attachment's source keys are no longer available");
-    const transport = createBlossomMediaTransport({ signer: group.signer });
-    const combinedSignal = AbortSignal.any([
-      this.#signal,
-      ...(signal ? [signal] : []),
-      AbortSignal.timeout(30_000),
-    ]);
-    if (attachment.version === "encrypted-media-v1") {
-      const source = [group.state, ...group.session.retainedStates()].find(
+/**
+ * Download and decrypt a historical `encrypted-media-v1` attachment.
+ *
+ * marmot-ts gap: `client.media` only reads encrypted-media-v2 attachments, so
+ * v1 files sent by older releases are decrypted here from a retained MLS state.
+ * This works only while the group still retains the message's source state.
+ * @param client - The account's Marmot client (its Blossom transport is reused).
+ * @param group - Group the message belongs to.
+ * @param attachment - A v1 attachment parsed from the message.
+ * @param rumorId - Inner rumor ID, used to find the authenticated source state.
+ * @param signal - Cancels the download.
+ * @returns The verified plaintext.
+ */
+export async function downloadHistoricalV1Attachment(
+  client: AppMarmotClient,
+  group: AppGroup,
+  attachment: HistoricalMediaAttachment,
+  rumorId: string,
+  signal?: AbortSignal,
+): Promise<Uint8Array> {
+  if (attachment.version !== "encrypted-media-v1")
+    throw new Error("Not a historical v1 attachment");
+  const sourceParent = await group.session.mediaSourceForRumor(rumorId);
+  const source = sourceParent
+    ? [group.state, ...group.session.retainedStates()].find(
         (state) => mediaSourceStateToken(state) === sourceParent,
-      );
-      if (!source)
-        throw new Error(
-          "This historical attachment's source keys are no longer available",
-        );
-      const key = await deriveMediaEncryptionKeyV1(
-        source,
-        group.ciphersuite,
-        attachment,
-      );
-      let lastError: unknown;
-      for (const locator of attachment.locators) {
-        if (locator.kind !== BLOSSOM_LOCATOR_KIND) continue;
-        try {
-          const encrypted = await transport.fetch({
-            url: locator.value,
-            signal: combinedSignal,
-            maxBytes: 32 * 1024 * 1024,
-          });
-          combinedSignal.throwIfAborted();
-          return {
-            data: decryptMediaFileV1(encrypted, key, attachment),
-            mediaType: attachment.mediaType,
-          };
-        } catch (error) {
-          lastError = error;
-          combinedSignal.throwIfAborted();
-        }
-      }
-      throw lastError ?? new Error("No available historical media locator");
-    }
-    const stored = await downloadMediaAttachment(
-      group,
-      attachment,
-      sourceParent,
-      {
-        transport,
-        signal: combinedSignal,
-      },
+      )
+    : undefined;
+  if (!source)
+    throw new Error(
+      "This historical attachment's source keys are no longer available",
     );
-    return { data: stored.data, mediaType: stored.attachment.mediaType };
+  const key = await deriveMediaEncryptionKeyV1(
+    source,
+    group.ciphersuite,
+    attachment,
+  );
+  const combinedSignal = AbortSignal.any([
+    ...(signal ? [signal] : []),
+    AbortSignal.timeout(30_000),
+  ]);
+  let lastError: unknown;
+  for (const locator of attachment.locators) {
+    if (locator.kind !== BLOSSOM_LOCATOR_KIND) continue;
+    try {
+      const encrypted = await client.media.transport.fetch({
+        url: locator.value,
+        signal: combinedSignal,
+        maxBytes: HISTORICAL_V1_MAX_BYTES,
+      });
+      combinedSignal.throwIfAborted();
+      return decryptMediaFileV1(encrypted, key, attachment);
+    } catch (error) {
+      lastError = error;
+      combinedSignal.throwIfAborted();
+    }
   }
+  throw lastError ?? new Error("No available historical media locator");
 }

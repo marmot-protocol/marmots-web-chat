@@ -149,9 +149,9 @@ const relays = use$(() => extraRelays$, []); // subscribe reactively in componen
 ### Two EventStore instances
 
 - **`eventStore`** (`src/lib/nostr.ts`) — public signed Nostr events, verified by nostr-wasm.
-- **per-group `RumorStore`** (`useGroupStore(id)` / `useGroupTimeline(group)`) — private unsigned MLS rumors projected from `group.history`.
+- **per-group `group.store`** (`useGroupStore(id)` / `useGroupTimeline(group)`) — the library's applesauce `AsyncRumorStore` of private unsigned MLS rumors, backed by the group database.
 
-Never mix them. Rumors from `group.history` → the group's `RumorStore`; profile/relay-list events → `eventStore`.
+Never mix them. Rumors live only in `group.store` (the library writes them; the app never calls `store.add()`); profile/relay-list events → `eventStore`.
 
 ## Marmot Data Access
 
@@ -161,7 +161,7 @@ The UI talks to the marmot-ts client directly; there is no controller or app-wid
 | ---------------------------- | --------------------------------------------------------------------------- |
 | Account, pubkey, relay lists | `useMarmotAccount()` (`account.outboxRelays$`, `account.inboxRelays$`)      |
 | Client calls                 | `useMarmotClient()` or `account.client`                                     |
-| Groups                       | `useGroups()` / `useGroup(id)` — library snapshots and `changed` events                |
+| Groups                       | `useGroups()` / `useGroup(id)` — library snapshots and `changed` events     |
 | Messages                     | `useGroupMessages(id)`, `useGroupTimeline(group)` (pagination, `loadOlder`) |
 | Invites / key packages       | `useWatchedInvites()`, `useKeyPackages()`                                   |
 | Mutations                    | `useAction((account, …) => action(account.client, account.group(id), …))`   |
@@ -174,8 +174,10 @@ The UI talks to the marmot-ts client directly; there is no controller or app-wid
 - Before adding a helper to `src/lib/marmot/actions/`, check whether marmot-ts already has
   the API. If it doesn't, add the helper with a `marmot-ts gap:` comment and list it in
   `src/lib/marmot/README.md`.
-- Never put private rumors in the public `eventStore`; per-group history lives in each
-  timeline's `RumorStore`.
+- Never put private rumors in the public `eventStore`; per-group history lives in
+  `group.store`. The chat window (`GroupTimeline`) only sizes a live
+  `group.store.timeline()` query; fork retractions and expired disappearing
+  messages drop out through the store's `remove$`.
 
 ## UI Framework
 
@@ -658,10 +660,9 @@ only where they serve a clear purpose, such as inputs and navigation separators.
 
 ## Key Domain Concepts
 
-- **AppGroup** (`MarmotGroup<GroupRumorHistory, GroupMediaStore>`) — the concrete group type; always has `.media` wired.
+- **AppGroup** — alias of `MarmotGroup`; its private message history is `group.store` (an applesauce `AsyncRumorStore`). Media goes through the client (`client.media`), not the group.
 - **Rumor** — unsigned Nostr event used inside an MLS group; stored in IndexedDB.
-- **MIP-04** — E2E encrypted media: encrypt → upload to Blossom → publish kind-1063 rumor.
-- **kind 9** (`kinds.ChatMessage`) — plain text group chat message.
-- **kind 1063** (`kinds.FileMetadata`) — file metadata rumor (media in chat).
+- **MIP-04** — E2E encrypted media: `client.media.send()` encrypts, uploads to the group's Blossom servers and sends a kind 9 message carrying one `imeta` tag per file; `client.media.download()` reads it back.
+- **kind 9** (`kinds.ChatMessage`) — group chat message: text, NIP-C7 reply, or media attachments in `imeta` tags (addressed by message ID and `imeta` index).
 - **`persist(key, subject$)`** — saves/loads a BehaviorSubject to localStorage automatically.
 - **`nostr-wasm`** — used for fast Schnorr signature verification; initialised once in `nostr.ts`.

@@ -1,58 +1,11 @@
-import { relaySet } from "applesauce-core/helpers/relays";
 import type { ListedKeyPackage } from "@internet-privacy/marmot-ts/client";
 
-import {
-  isCurrentDevicePackage,
-  selectDeviceKeyPackage,
-} from "@/lib/marmot/key-packages";
+import { selectDeviceKeyPackage } from "@/lib/marmot/key-packages";
 import {
   hasLegacySlot,
   isLegacyKeyPackage,
 } from "@/lib/marmot/key-package-slot";
 import type { AppMarmotClient } from "@/lib/marmot/types";
-
-/**
- * Make sure this device has a published media-v2 KeyPackage in its own slot.
- *
- * marmot-ts gap: `ensurePublished()` may select another locally stored slot and
- * returns a summary without publication events, so the durable list is checked
- * before deciding whether this browser still needs a publication.
- * The precheck and post-ensure check also enforce signed lifetime validity;
- * on older SDK releases, `create()` repairs an expired-package ensure no-op.
- * @param client - The account's Marmot client.
- * @param clientId - This browser's slot (`d` tag).
- * @param relays - Outbox relays to publish to.
- * @returns Whether a new KeyPackage was published.
- */
-export async function ensureDeviceKeyPackage(
-  client: AppMarmotClient,
-  clientId: string,
-  relays: string[],
-): Promise<boolean> {
-  const has = (packages: ListedKeyPackage[]) =>
-    packages.some((pkg) => isCurrentDevicePackage(pkg, clientId));
-  if (has(await client.keyPackages.list())) return false;
-  const options = { relays: relaySet(relays), identifier: clientId };
-  await client.keyPackages.ensurePublished(options);
-  if (!has(await client.keyPackages.list()))
-    await client.keyPackages.create(options);
-  return true;
-}
-
-/**
- * Whether this device already has a published current KeyPackage.
- * @param client - The account's Marmot client.
- * @param clientId - This browser's slot.
- * @returns True when no publication is needed.
- */
-export async function hasDeviceKeyPackage(
-  client: AppMarmotClient,
-  clientId: string,
-): Promise<boolean> {
-  return (await client.keyPackages.list()).some((pkg) =>
-    isCurrentDevicePackage(pkg, clientId),
-  );
-}
 
 /**
  * Delete packages left under pre-0.7 device-label slots. Each is purged on its

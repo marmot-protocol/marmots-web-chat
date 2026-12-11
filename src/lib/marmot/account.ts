@@ -3,6 +3,7 @@ import type { EventStore } from "applesauce-core/event-store";
 import { npubEncode } from "applesauce-core/helpers/pointers";
 import type { ProfileContent } from "applesauce-core/helpers/profile";
 import { relaySet } from "applesauce-core/helpers/relays";
+import { bytesToHex } from "applesauce-core/helpers/event";
 import type { Unsubscribable } from "@internet-privacy/marmot-ts/client";
 import {
   BehaviorSubject,
@@ -23,15 +24,10 @@ import {
 } from "@/lib/marmot/audit";
 import { KeyPackageDiscovery } from "@/lib/marmot/invitations";
 import { GroupTimeline } from "@/lib/marmot/timeline";
-import { GroupMedia } from "@/lib/marmot/media";
 import type { MessageSender } from "@/lib/marmot/message-outbox";
 import { groupName } from "@/lib/marmot/actions/guards";
 import { retryPendingChanges } from "@/lib/marmot/actions/group-admin";
-import {
-  ensureDeviceKeyPackage,
-  hasDeviceKeyPackage,
-  retireLegacySlotKeyPackages,
-} from "@/lib/marmot/actions/key-packages";
+import { retireLegacySlotKeyPackages } from "@/lib/marmot/actions/key-packages";
 import {
   sendMedia,
   sendPreparedMessage,
@@ -70,11 +66,15 @@ export interface MarmotAccountOptions {
 
 const MAX_NOTICES = 200;
 
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Background runtime for one signed-in account. The UI reads groups, invites,
  * key packages and history from {@link client} directly; this class owns only
  * what no library can: the account's public relay lists and profile, KeyPackage
- * upkeep for this browser's slot, relay connections, per-group history windows,
+ * upkeep for this browser's slot, live group connections, per-group chat windows,
  * and warnings from background work.
  */
 export class MarmotAccount {
@@ -89,7 +89,6 @@ export class MarmotAccount {
   /** Bootstrap/discovery relays. */
   readonly relays: string[];
   readonly keyPackageDiscovery: KeyPackageDiscovery;
-  readonly media: GroupMedia;
 
   /** The account's published NIP-65 outbox relays (empty until discovered). */
   readonly outboxRelays$: BehaviorSubject<string[]>;
@@ -117,10 +116,22 @@ export class MarmotAccount {
   #relayListsPromise?: Promise<void>;
   #stopped = false;
   #startPromise?: Promise<void>;
-  #groupsConnection?: Unsubscribable;
 
   readonly #onUnreadable = () =>
     this.notify("(dropped an unreadable group event)");
+  readonly #onLoadFailed = (groupId: Uint8Array, error: unknown) =>
+    this.notify(
+      `Could not load saved group ${bytesToHex(groupId).slice(0, 8)}…: ${errorText(error)}`,
+      "error",
+    );
+  // Live groups resubscribe on their own after a relay ends a subscription,
+  // so this is diagnostic only; a banner line per relay hiccup would be noise.
+  readonly #onSubscriptionEnded = (groupId: Uint8Array, error?: unknown) =>
+    console.warn(
+      "[marmot] relay ended a group subscription; reconnecting",
+      bytesToHex(groupId),
+      error,
+    );
   readonly #onGroupsUpdated = (groups: AppGroup[]) => {
     for (const [group, timeline] of this.#timelines) {
       if (groups.includes(group)) continue;
@@ -146,11 +157,9 @@ export class MarmotAccount {
     this.#initialProfileName = options.initialProfileName;
     this.outboxRelays$ = new BehaviorSubject(this.#fresh ? this.relays : []);
     this.inboxRelays$ = new BehaviorSubject(this.#fresh ? this.relays : []);
-    this.media = new GroupMedia(this.#abort.signal);
     this.keyPackageDiscovery = new KeyPackageDiscovery({
       directory: this.directory,
       network: this.network,
-      eventStore: this.eventStore,
       relays: this.relays,
       lookupRelays: this.#lookupRelays,
       signal: this.#abort.signal,
@@ -163,9 +172,9 @@ export class MarmotAccount {
       sendText: (groupId, ...args) =>
         sendText(this.client, group(groupId), ...args),
       sendMedia: (groupId, ...args) =>
-        sendMedia(this.client, this.media, group(groupId), ...args),
+        sendMedia(this.client, group(groupId), ...args),
       sendPreparedMessage: (groupId, rumor) =>
-        sendPreparedMessage(this.client, this.media, group(groupId), rumor),
+        sendPreparedMessage(this.client, group(groupId), rumor),
     };
   }
 
@@ -213,13 +222,15 @@ export class MarmotAccount {
         await this.saveProfile({ name: this.#initialProfileName });
     }
     if (this.#stopped) return;
+    const groups = this.client.groups;
+    groups.on("unreadable", this.#onUnreadable);
+    groups.on("updated", this.#onGroupsUpdated);
+    groups.on("loadFailed", this.#onLoadFailed);
+    groups.on("subscriptionEnded", this.#onSubscriptionEnded);
+    // Keeps every loaded, created, joined or imported group live until stop().
+    groups.connectAll({ fallbackRelays: this.relays });
     await this.#restoreGroups();
     if (this.#stopped) return;
-    this.client.groups.on("unreadable", this.#onUnreadable);
-    this.client.groups.on("updated", this.#onGroupsUpdated);
-    this.#groupsConnection = this.client.groups.connectAll({
-      fallbackRelays: this.relays,
-    });
     this.#listenForInvites();
     try {
       await this.ensureKeyPackage();
@@ -230,18 +241,25 @@ export class MarmotAccount {
     void this.refreshRelayLists();
   }
 
-  /** Stop background work and release every group; the account cannot restart. */
+  /**
+   * Stop background work, disconnect live groups and dispose the client; the
+   * account cannot restart. Persisted state and storage stay untouched.
+   */
   stop(): void {
     if (this.#stopped) return;
     this.#stopped = true;
     this.#abort.abort();
     this.#subscriptions.unsubscribe();
-    this.#groupsConnection?.unsubscribe();
-    this.client.groups.off("unreadable", this.#onUnreadable);
-    this.client.groups.off("updated", this.#onGroupsUpdated);
+    const groups = this.client.groups;
+    groups.disconnectAll();
+    groups.off("unreadable", this.#onUnreadable);
+    groups.off("updated", this.#onGroupsUpdated);
+    groups.off("loadFailed", this.#onLoadFailed);
+    groups.off("subscriptionEnded", this.#onSubscriptionEnded);
     for (const timeline of this.#timelines.values()) timeline.dispose();
     this.#timelines.clear();
-    for (const group of this.client.groups.loaded) group.dispose();
+    // Releases loaded groups (and their stores) without deleting state.
+    this.client.dispose();
     this.network.close();
     // Flush the in-memory audit buffer to its OPFS file so the log survives the
     // teardown; best-effort, never blocks stop().
@@ -318,20 +336,21 @@ export class MarmotAccount {
    * @param err - Thrown value.
    */
   notifyError(err: unknown): void {
-    this.notify(err instanceof Error ? err.message : String(err), "error");
+    this.notify(errorText(err), "error");
   }
 
   // --- history ---------------------------------------------------------------
 
   /**
-   * The group's reactive local history window, created on first use.
+   * The group's chat window over `group.store`, created on first use so its
+   * size survives navigating away and back.
    * @param group - A loaded group.
    * @returns The group's timeline; disposed when the group unloads or the account stops.
    */
   timeline(group: AppGroup): GroupTimeline {
     let timeline = this.#timelines.get(group);
     if (!timeline) {
-      timeline = new GroupTimeline(group.history, {
+      timeline = new GroupTimeline(group.store, {
         onError: (error) => this.notifyError(error),
       });
       if (!this.#stopped) this.#timelines.set(group, timeline);
@@ -449,26 +468,24 @@ export class MarmotAccount {
   // --- key packages ----------------------------------------------------------
 
   /**
-   * Publish this browser's KeyPackage when missing, then retire packages left
-   * under pre-0.7 device-label slots.
+   * Keep this browser's KeyPackage published, then retire packages left under
+   * pre-0.7 device-label slots. `ensurePublished()` runs on every upkeep: it
+   * replaces an expired or consumed package, retries an unpublished one with
+   * the same key material, follows relay changes, and is a no-op otherwise.
    */
   async ensureKeyPackage(): Promise<void> {
-    if (!(await hasDeviceKeyPackage(this.client, this.clientId))) {
-      if (this.#stopped) return;
-      await this.#ensureRelayListsLoaded();
-      if (this.#stopped) return;
-      if (!this.outboxRelays$.value.length || !this.inboxRelays$.value.length) {
-        this.notify(
-          "Set both outbox and invite inbox relays in Settings so others can invite you",
-        );
-        return;
-      }
-      await ensureDeviceKeyPackage(
-        this.client,
-        this.clientId,
-        this.outboxRelays$.value,
+    await this.#ensureRelayListsLoaded();
+    if (this.#stopped) return;
+    if (!this.outboxRelays$.value.length || !this.inboxRelays$.value.length) {
+      this.notify(
+        "Set both outbox and invite inbox relays in Settings so others can invite you",
       );
+      return;
     }
+    await this.client.keyPackages.ensurePublished({
+      relays: relaySet(this.outboxRelays$.value),
+      identifier: this.clientId,
+    });
     if (this.#stopped) return;
     const { warnings } = await retireLegacySlotKeyPackages(this.client);
     warnings.forEach((warning) => this.notify(warning));

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { getGroupMembers } from "@internet-privacy/marmot-ts";
+import { getGroupMemberPubkeys } from "@internet-privacy/marmot-ts";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -104,7 +104,7 @@ export function GroupInfoDialog({
   // useGroup re-renders on stateChanged; derive from the current state.
   const state = group?.state;
   const memberCount = useMemo(
-    () => (state ? new Set(getGroupMembers(state)).size : 0),
+    () => (state ? new Set(getGroupMemberPubkeys(state)).size : 0),
     [state],
   );
   const epoch = group ? Number(group.state.groupContext.epoch) : 0;

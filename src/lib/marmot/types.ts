@@ -1,16 +1,11 @@
 import type { NostrEvent } from "applesauce-core/helpers/event";
 import type { UnreadInvite } from "@internet-privacy/marmot-ts/client";
-import type {
-  GroupMediaStore,
-  GroupRumorHistory,
-  MarmotClient,
-  MarmotGroup,
-} from "@internet-privacy/marmot-ts";
+import type { MarmotClient, MarmotGroup } from "@internet-privacy/marmot-ts";
 
-/** A web group always has persistent rumor history and decrypted-media storage. */
-export type AppGroup = MarmotGroup<GroupRumorHistory, GroupMediaStore>;
-/** The web client with its concrete per-group backends. */
-export type AppMarmotClient = MarmotClient<GroupRumorHistory, GroupMediaStore>;
+/** A group as the web app uses it; history lives in `group.store`. */
+export type AppGroup = MarmotGroup;
+/** The web app's marmot-ts client. */
+export type AppMarmotClient = MarmotClient;
 
 /** One warning or error shown in the notice banner. */
 export interface StatusLine {

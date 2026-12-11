@@ -1,8 +1,10 @@
-import { StaleMediaPreparationError } from "@internet-privacy/marmot-ts";
 import { BehaviorSubject } from "rxjs";
 import { kinds, type Rumor } from "applesauce-core/helpers/event";
 
-import type { MessageTarget } from "@/lib/marmot/actions/messages";
+import {
+  MediaStoredUnpublishedError,
+  type MessageTarget,
+} from "@/lib/marmot/actions/messages";
 
 /** Group-ID-addressed message sends, bound to one account. */
 export interface MessageSender {
@@ -17,8 +19,7 @@ export interface MessageSender {
     file: File,
     caption?: string,
     replyTo?: MessageTarget,
-    onPrepared?: (rumor: Rumor) => void,
-  ): Promise<void>;
+  ): Promise<string>;
   sendPreparedMessage(groupId: string, rumor: Rumor): Promise<void>;
 }
 
@@ -34,7 +35,15 @@ export interface OutgoingMessage {
   retry: () => void;
 }
 
-/** Tracks independent sends without placing optimistic messages in an EventStore. */
+/**
+ * Tracks independent sends without placing optimistic messages in an EventStore.
+ * A text send keeps its prepared rumor so a retry reuses the same ID. A media
+ * send has no rumor until `client.media.send()` resolves: its row is a local
+ * placeholder, a retry encrypts and uploads the retained file again, and the
+ * row is dropped once the library has stored the message in the group's
+ * history. That includes a send whose message was stored but not published
+ * (`MediaStoredUnpublishedError`): retrying it would post a duplicate.
+ */
 export class MessageOutbox {
   readonly messages$ = new BehaviorSubject<OutgoingMessage[]>([]);
 
@@ -64,29 +73,34 @@ export class MessageOutbox {
     };
     const prepared = (value: Rumor) => {
       rumor = value;
-      update({ message: value, fileName: undefined });
+      update({ message: value });
     };
     const run = async () => {
       update({ status: "sending", error: undefined });
       try {
-        if (rumor) {
-          await this.sender.sendPreparedMessage(groupId, rumor);
-        } else if (file) {
+        if (file) {
           await this.sender.sendMedia(
             groupId,
             file,
             content || undefined,
             replyTo,
-            prepared,
           );
-        } else {
-          await this.sender.sendText(groupId, content, replyTo, prepared);
+          // The library stored the message, so the timeline now shows it.
+          this.messages$.next(
+            this.messages$.value.filter((entry) => entry.key !== key),
+          );
+          return;
         }
-        file = undefined;
+        if (rumor) await this.sender.sendPreparedMessage(groupId, rumor);
+        else await this.sender.sendText(groupId, content, replyTo, prepared);
         update({ status: "sent" });
       } catch (error) {
-        if (file && error instanceof StaleMediaPreparationError) {
-          rumor = undefined;
+        if (error instanceof MediaStoredUnpublishedError) {
+          console.warn(error.message);
+          this.messages$.next(
+            this.messages$.value.filter((entry) => entry.key !== key),
+          );
+          return;
         }
         update({
           status: "failed",

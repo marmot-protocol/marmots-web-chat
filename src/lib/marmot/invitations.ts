@@ -9,10 +9,11 @@ import {
   getKeyPackage,
   getKeyPackageIdentifier,
   getKeyPackageReference,
+  selectCurrentKeyPackages,
   validateKeyPackageAccountIdentityProof,
 } from "@internet-privacy/marmot-ts";
 import { createInviteIntent } from "@internet-privacy/marmot-ts/client";
-import type { EventStore } from "applesauce-core/event-store";
+import { kinds } from "applesauce-core/helpers/event";
 import { ciphersuites } from "@internet-privacy/marmot-ts/mls";
 
 import type { Directory } from "@/lib/marmot/discovery";
@@ -23,7 +24,6 @@ import type { AppGroup, InviteCandidate, StatusLine } from "@/lib/marmot/types";
 export interface KeyPackageDiscoveryOptions {
   directory: Pick<Directory, "resolveNip05" | "outboxes" | "welcomeInboxes">;
   network: Pick<MarmotNetwork, "request">;
-  eventStore: Pick<EventStore, "getTimeline">;
   relays: string[];
   lookupRelays: () => string[];
   signal: AbortSignal;
@@ -86,30 +86,29 @@ export class KeyPackageDiscovery {
       discovered.length ? "info" : "warn",
     );
     onProgress?.(`Fetching key packages from ${searchRelays.length} relay(s)…`);
-    const kps = await this.#options.network.request(
+    // Slot deletions (NIP-09) are fetched too, so deleted devices are skipped.
+    const fetched = await this.#options.network.request(
       searchRelays,
-      {
-        kinds: [ADDRESSABLE_KEY_PACKAGE_KIND],
-        authors: [pubkeyHex],
-      },
+      [
+        { kinds: [ADDRESSABLE_KEY_PACKAGE_KIND], authors: [pubkeyHex] },
+        {
+          kinds: [kinds.EventDeletion],
+          authors: [pubkeyHex],
+          "#k": [String(ADDRESSABLE_KEY_PACKAGE_KIND)],
+        },
+      ],
       { waitForAuth: false },
     );
     this.#options.signal.throwIfAborted();
-    if (!kps.length) {
+    // One current package per device slot, newest first; only devices found
+    // on the queried relays are offered.
+    const events = selectCurrentKeyPackages(
+      fetched.filter((event) => event.pubkey === pubkeyHex),
+    );
+    if (!events.length) {
       throw new Error(`no KeyPackage found for ${npubShort(pubkeyHex)}`);
     }
-
-    // The shared EventStore owns NIP-01 replacement/tie-breaking semantics.
-    const fetchedIds = new Set(kps.map((event) => event.id));
-    return {
-      pubkey: pubkeyHex,
-      events: this.#options.eventStore
-        .getTimeline({
-          kinds: [ADDRESSABLE_KEY_PACKAGE_KIND],
-          authors: [pubkeyHex],
-        })
-        .filter((event) => fetchedIds.has(event.id)),
-    };
+    return { pubkey: pubkeyHex, events };
   }
 }
 

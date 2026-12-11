@@ -2,6 +2,7 @@ import { StaleMediaPreparationError } from "@internet-privacy/marmot-ts";
 import { describe, expect, it, vi } from "vitest";
 import type { Rumor } from "applesauce-common/helpers/gift-wrap";
 
+import { MediaStoredUnpublishedError } from "@/lib/marmot/actions/messages";
 import { getMessageOutbox, MessageOutbox } from "@/lib/marmot/message-outbox";
 
 function deferred() {
@@ -54,112 +55,84 @@ describe("MessageOutbox", () => {
     expect(outbox.messages$.value[0].error).toBe("Relay rejected");
   });
 
-  it("retries a prepared media rumor without uploading again or creating a second message", async () => {
+  it("retries a text message with its prepared rumor instead of building a new one", async () => {
     const retry = deferred();
-    const mediaRumor = rumor("caption");
+    const textRumor = rumor("hello");
     const sender = {
-      sendText: vi.fn(),
-      sendMedia: vi.fn(async (_group, _file, _caption, _reply, prepared) => {
-        prepared(mediaRumor);
-        throw new Error("No relay acknowledged");
+      sendText: vi.fn(async (_group, _text, _reply, prepared) => {
+        prepared(textRumor);
+        throw new Error("Group was removed");
       }),
+      sendMedia: vi.fn(),
       sendPreparedMessage: vi.fn(() => retry.promise),
     };
     const outbox = getMessageOutbox(sender);
     expect(getMessageOutbox(sender)).toBe(outbox);
-    outbox.send(
-      "group",
-      "pubkey",
-      "caption",
-      undefined,
-      new File(["image"], "photo.png"),
-    );
+    outbox.send("group", "pubkey", "hello");
     await vi.waitFor(() =>
       expect(outbox.messages$.value[0].status).toBe("failed"),
     );
     const entry = outbox.messages$.value[0];
     entry.retry();
     entry.retry();
-    expect(sender.sendPreparedMessage).toHaveBeenCalledTimes(1);
-    expect(sender.sendPreparedMessage).toHaveBeenCalledWith(
+    expect(sender.sendPreparedMessage).toHaveBeenCalledExactlyOnceWith(
       "group",
-      mediaRumor,
+      textRumor,
     );
     retry.resolve();
     await vi.waitFor(() =>
       expect(outbox.messages$.value[0].status).toBe("sent"),
     );
-    expect(sender.sendMedia).toHaveBeenCalledTimes(1);
-    expect(outbox.messages$.value).toHaveLength(1);
-    expect(outbox.messages$.value[0].message.id).toBe(mediaRumor.id);
+    expect(sender.sendText).toHaveBeenCalledTimes(1);
+    expect(outbox.messages$.value[0].message.id).toBe(textRumor.id);
   });
 
-  it("re-prepares the original file after a source-state change invalidates a guarded retry", async () => {
-    const original = rumor("original");
-    const replacement = rumor("replacement");
+  it("retries a failed media send from the retained file, then drops the placeholder", async () => {
     const sender = {
       sendText: vi.fn(),
-      sendMedia: vi.fn(
-        async (_group, _file, _caption, _reply, prepared): Promise<void> => {
-          prepared(original);
-          throw new Error("Relay offline");
-        },
-      ),
-      sendPreparedMessage: vi
+      sendMedia: vi
         .fn()
-        .mockRejectedValue(new StaleMediaPreparationError()),
+        .mockRejectedValueOnce(new StaleMediaPreparationError())
+        .mockResolvedValueOnce("b".repeat(64)),
+      sendPreparedMessage: vi.fn(),
     };
     const outbox = new MessageOutbox(sender);
     const file = new File(["image"], "photo.png");
     outbox.send("group", "pubkey", "caption", undefined, file);
+    expect(outbox.messages$.value[0].fileName).toBe("photo.png");
     await vi.waitFor(() =>
       expect(outbox.messages$.value[0].status).toBe("failed"),
     );
-    outbox.messages$.value[0].retry();
-    await vi.waitFor(() =>
-      expect(outbox.messages$.value[0].error).toBe(
-        new StaleMediaPreparationError().message,
-      ),
-    );
-    sender.sendMedia.mockImplementationOnce(
-      async (_group, _file, _caption, _reply, prepared) => {
-        prepared(replacement);
-      },
+    expect(outbox.messages$.value[0].error).toBe(
+      new StaleMediaPreparationError().message,
     );
     outbox.messages$.value[0].retry();
-    await vi.waitFor(() =>
-      expect(outbox.messages$.value[0].status).toBe("sent"),
-    );
+    await vi.waitFor(() => expect(outbox.messages$.value).toHaveLength(0));
+    expect(sender.sendMedia).toHaveBeenCalledTimes(2);
     expect(sender.sendMedia).toHaveBeenLastCalledWith(
       "group",
       file,
       "caption",
       undefined,
-      expect.any(Function),
     );
-    expect(outbox.messages$.value[0].message.id).toBe(replacement.id);
-    expect(outbox.messages$.value).toHaveLength(1);
+    expect(sender.sendPreparedMessage).not.toHaveBeenCalled();
   });
 
-  it("keeps a file that fails before preparation available for retry", async () => {
+  it("drops a media placeholder without offering a retry when the message was stored but not published", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const sender = {
       sendText: vi.fn(),
       sendMedia: vi
         .fn()
-        .mockRejectedValueOnce(new Error("Upload failed"))
-        .mockResolvedValueOnce(undefined),
+        .mockRejectedValue(
+          new MediaStoredUnpublishedError("c".repeat(64), new Error("no acks")),
+        ),
       sendPreparedMessage: vi.fn(),
     };
     const outbox = new MessageOutbox(sender);
-    const file = new File(["file"], "file.txt");
-    outbox.send("group", "pubkey", "", undefined, file);
-    await vi.waitFor(() =>
-      expect(outbox.messages$.value[0].status).toBe("failed"),
-    );
-    outbox.messages$.value[0].retry();
-    await vi.waitFor(() =>
-      expect(outbox.messages$.value[0].status).toBe("sent"),
-    );
-    expect(sender.sendMedia.mock.calls[1][1]).toBe(file);
+    outbox.send("group", "pubkey", "", undefined, new File(["x"], "a.bin"));
+    await vi.waitFor(() => expect(outbox.messages$.value).toHaveLength(0));
+    expect(sender.sendMedia).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });
