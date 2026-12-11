@@ -17,11 +17,6 @@ import {
 import type { AppGroup, AppMarmotClient, StatusLine } from "@/lib/marmot/types";
 import type { Directory } from "@/lib/marmot/discovery";
 import type { MarmotNetwork } from "@/lib/marmot/network";
-import {
-  uploadAuditLog,
-  type AuditUploadConfig,
-  type BrowserAuditRecorder,
-} from "@/lib/marmot/audit";
 import { KeyPackageDiscovery } from "@/lib/marmot/invitations";
 import { GroupTimeline } from "@/lib/marmot/timeline";
 import type { MessageSender } from "@/lib/marmot/message-outbox";
@@ -56,10 +51,6 @@ export interface MarmotAccountOptions {
   clientId: string;
   /** Current lookup relays, read lazily so settings changes take effect. */
   lookupRelays?: () => string[];
-  /** Forensic audit recorder when opt-in audit logging is enabled. */
-  audit?: BrowserAuditRecorder;
-  /** Goggles upload target for the audit JSONL; absent disables uploading. */
-  auditUpload?: AuditUploadConfig;
   /** Display name to publish as the kind 0 profile on first start (fresh only). */
   initialProfileName?: string;
 }
@@ -104,8 +95,6 @@ export class MarmotAccount {
 
   readonly #fresh: boolean;
   readonly #lookupRelays: () => string[];
-  readonly #audit?: BrowserAuditRecorder;
-  readonly #auditUpload?: AuditUploadConfig;
   readonly #initialProfileName?: string;
   readonly #abort = new AbortController();
   readonly #timelines = new Map<AppGroup, GroupTimeline>();
@@ -152,8 +141,6 @@ export class MarmotAccount {
     this.relays = options.relays;
     this.#fresh = options.fresh;
     this.#lookupRelays = options.lookupRelays ?? (() => []);
-    this.#audit = options.audit;
-    this.#auditUpload = options.auditUpload;
     this.#initialProfileName = options.initialProfileName;
     this.outboxRelays$ = new BehaviorSubject(this.#fresh ? this.relays : []);
     this.inboxRelays$ = new BehaviorSubject(this.#fresh ? this.relays : []);
@@ -261,9 +248,6 @@ export class MarmotAccount {
     // Releases loaded groups (and their stores) without deleting state.
     this.client.dispose();
     this.network.close();
-    // Flush the in-memory audit buffer to its OPFS file so the log survives the
-    // teardown; best-effort, never blocks stop().
-    void this.#audit?.close();
   }
 
   async #restoreGroups(): Promise<void> {
@@ -489,26 +473,5 @@ export class MarmotAccount {
     if (this.#stopped) return;
     const { warnings } = await retireLegacySlotKeyPackages(this.client);
     warnings.forEach((warning) => this.notify(warning));
-  }
-
-  // --- audit -----------------------------------------------------------------
-
-  /** True when an audit log is being recorded *and* an upload target is set. */
-  get canUploadAudit(): boolean {
-    return Boolean(this.#audit && this.#auditUpload);
-  }
-
-  /**
-   * Upload this device's audit JSONL to the configured Goggles tracker.
-   * @returns Bytes sent and the tracker's HTTP status.
-   */
-  async uploadAuditLog(): Promise<{ bytesSent: number; status: number }> {
-    const audit = this.#audit;
-    const upload = this.#auditUpload;
-    if (!audit || !upload) throw new Error("audit upload is not configured");
-    return uploadAuditLog(audit.readNdjson(), upload.endpoint, {
-      bearerToken: upload.bearerToken,
-      source: upload.source,
-    });
   }
 }

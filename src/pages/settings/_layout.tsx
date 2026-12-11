@@ -14,7 +14,6 @@ const SETTINGS_TABS = [
   { value: "profile", label: "Profile" },
   { value: "relays", label: "Relays" },
   { value: "key-packages", label: "Key packages" },
-  { value: "audit-log", label: "Audit log" },
   { value: "advanced", label: "Advanced" },
 ];
 

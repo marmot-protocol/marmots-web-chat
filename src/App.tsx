@@ -12,7 +12,6 @@ import { SettingsLayout } from "@/pages/settings/_layout";
 import { ProfileSettings } from "@/pages/settings/profile";
 import { RelaySettings } from "@/pages/settings/relays";
 import { KeyPackageSettings } from "@/pages/settings/key-packages";
-import { AuditLogSettings } from "@/pages/settings/audit-log";
 import { AdvancedSettings } from "@/pages/settings/advanced";
 
 export function App() {
@@ -33,7 +32,6 @@ export function App() {
             <Route path="profile" element={<ProfileSettings />} />
             <Route path="relays" element={<RelaySettings />} />
             <Route path="key-packages" element={<KeyPackageSettings />} />
-            <Route path="audit-log" element={<AuditLogSettings />} />
             <Route path="advanced" element={<AdvancedSettings />} />
             <Route
               path="*"

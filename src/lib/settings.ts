@@ -1,8 +1,6 @@
 import { relaySet } from "applesauce-core/helpers";
 import { BehaviorSubject } from "rxjs";
 
-import { DEFAULT_GOGGLES_ENDPOINT } from "./marmot/audit";
-
 /** Persist a BehaviorSubject to localStorage under `key`. */
 export function persist<T>(key: string, subject: BehaviorSubject<T>) {
   try {
@@ -48,28 +46,9 @@ persist("auto-create-key-package", autoCreateKeyPackage$);
  * and process *everything* — the full per-group fork-history tree is persisted
  * (so it survives reloads) and undecryptable events are kept indefinitely for
  * retry — and each group exposes a debug view (fork graph + pending events).
- * Off by default; like the audit toggle it takes effect the next time a
+ * Off by default; it takes effect the next time an
  * account starts (sign in / reload), because the retention config is wired
  * into the marmot client at construction.
  */
 export const debugMode$ = new BehaviorSubject<boolean>(false);
 persist("debug-mode", debugMode$);
-
-/**
- * Opt-in forensic audit logging. When enabled, the app records a
- * MLS/transport audit JSONL for the active account (off by default). Toggling
- * takes effect the next time a account starts (sign in / reload), because the
- * audit sink is wired into the marmot client at construction.
- */
-export const auditEnabled$ = new BehaviorSubject<boolean>(false);
-persist("audit-enabled", auditEnabled$);
-
-/** Goggles tracker the audit log uploads to. */
-export const auditUploadEndpoint$ = new BehaviorSubject<string>(
-  DEFAULT_GOGGLES_ENDPOINT,
-);
-persist("audit-upload-endpoint", auditUploadEndpoint$);
-
-/** Bearer token for the tracker (required for non-loopback endpoints). */
-export const auditUploadToken$ = new BehaviorSubject<string>("");
-persist("audit-upload-token", auditUploadToken$);

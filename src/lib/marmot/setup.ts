@@ -5,12 +5,6 @@ import {
   MarmotClient,
 } from "@internet-privacy/marmot-ts";
 import {
-  AuditEmitter,
-  deriveAccountRef,
-  deriveEngineId,
-  type AuditContextOptions,
-} from "@internet-privacy/marmot-ts/audit";
-import {
   indexedDBDatabase,
   indexedDBMediaCache,
 } from "@internet-privacy/marmot-ts/databases/indexeddb";
@@ -20,18 +14,8 @@ import {
   extraRelays$,
   lookupRelays$,
   DEFAULT_NEW_ACCOUNT_RELAY,
-  auditEnabled$,
-  auditUploadEndpoint$,
-  auditUploadToken$,
   debugMode$,
 } from "@/lib/settings";
-import {
-  APP_VERSION,
-  type AuditUploadConfig,
-  BrowserAuditRecorder,
-  auditFileName,
-  getDeviceId,
-} from "@/lib/marmot/audit";
 import { Directory } from "@/lib/marmot/discovery";
 import { getKeyPackageSlot } from "@/lib/marmot/key-package-slot";
 import { MarmotNetwork } from "@/lib/marmot/network";
@@ -113,49 +97,8 @@ export async function createAccount(
     ];
   }
 
-  // Opt-in forensic audit logging. When enabled, a per-account+device JSONL
-  // recorder is wired into the marmot client; the source-context row carries the
-  // (hashed) account ref. The recorder is also handed to the account runtime so the
-  // user can upload it to a Goggles tracker on demand. Disabled accounts pass no
-  // sink, so the library never records.
-  let audit: BrowserAuditRecorder | undefined;
-  let auditContext: AuditContextOptions | undefined;
-  let auditUpload: AuditUploadConfig | undefined;
-  if (auditEnabled$.value) {
-    const deviceId = getDeviceId();
-    const engineId = deriveEngineId(pubkey, deviceId);
-    audit = await BrowserAuditRecorder.open(auditFileName(engineId));
-    auditContext = {
-      engineId,
-      accountRef: deriveAccountRef(pubkey),
-      recorderSessionId: crypto.randomUUID(),
-      dataMode: "obfuscated_sensitive_data",
-      source: {
-        device_id: deviceId,
-        platform: "web",
-        app_version: APP_VERSION,
-        upload_trigger: "marmot_web",
-      },
-    };
-    const emitter = new AuditEmitter({ ...auditContext, sink: audit });
-    emitter.emit({ type: "recorder_started", recorder: "marmot-web" });
-    emitter.emit({ type: "source_context", source: auditContext.source! });
-
-    const endpoint = auditUploadEndpoint$.value.trim();
-    if (endpoint) {
-      auditUpload = {
-        endpoint,
-        // Only non-identifying client labels become headers; the account ref
-        // stays inside the JSONL rows.
-        bearerToken: auditUploadToken$.value.trim() || undefined,
-        source: {
-          deviceLabel: "marmot-web",
-          platform: "web",
-          appVersion: APP_VERSION,
-        },
-      };
-    }
-  }
+  // Audit logging was removed; delete what earlier versions left behind.
+  void removeLegacyAuditData();
 
   // Developer debug mode: configure the engine to retain and process
   // EVERYTHING, the same way the `marmot-tunnels` debugger does. Fork history
@@ -178,8 +121,6 @@ export async function createAccount(
   const client = new MarmotClient({
     signer: account.signer,
     network,
-    audit,
-    auditContext,
     database,
     mediaCache,
     clientId: CLIENT_ID,
@@ -196,11 +137,38 @@ export async function createAccount(
     relays: bootstrapRelays,
     fresh,
     clientId: CLIENT_ID,
-    audit,
-    auditUpload,
     lookupRelays: () => lookupRelays$.value,
     initialProfileName: newAccount?.name?.trim() || undefined,
   });
   for (const issue of migrationIssues) marmotAccount.notify(issue, "warn");
   return marmotAccount;
+}
+
+const LEGACY_AUDIT_KEYS = [
+  "audit-enabled",
+  "audit-upload-endpoint",
+  "audit-upload-token",
+  "marmot-device-id",
+];
+
+/**
+ * Best-effort removal of data written by the removed audit-logging feature:
+ * its settings (including the upload token) and the `audit-*.jsonl` logs it
+ * kept in the origin private file system.
+ */
+async function removeLegacyAuditData(): Promise<void> {
+  for (const key of LEGACY_AUDIT_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+  }
+  try {
+    const root = await navigator.storage.getDirectory();
+    const names: string[] = [];
+    for await (const name of (
+      root as unknown as { keys(): AsyncIterable<string> }
+    ).keys())
+      if (/^audit-.*\.jsonl$/.test(name)) names.push(name);
+    await Promise.all(names.map((name) => root.removeEntry(name)));
+  } catch {}
 }

@@ -79,7 +79,6 @@ The library owns per-group listener management; the app does not mirror it.
   `localStorage` marker (`marmot:<pubkey>:migrated-v0.10`) is written before
   copying starts; a started run is never repeated, because a re-run would
   restore key packages and invites the client has since deleted.
-- **audit.ts** — optional browser recording and upload; not required by the protocol.
 - **`__tests__/`** — unit and protocol integration tests, shared test helpers,
   and a disposable 0.7.0 migration fixture. Tests use local transports and stores.
 
