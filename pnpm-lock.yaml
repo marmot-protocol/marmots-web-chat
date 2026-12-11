@@ -44,6 +44,9 @@ importers:
       applesauce-core:
         specifier: 7.1.3
         version: 7.1.3(nostr-wasm@0.1.0)(typescript@5.9.3)
+      applesauce-extra:
+        specifier: 7.5.0
+        version: 7.5.0(@capacitor/core@8.5.3)(nostr-wasm@0.1.0)(typescript@5.9.3)
       applesauce-loaders:
         specifier: 7.4.0
         version: 7.4.0(nostr-wasm@0.1.0)(typescript@5.9.3)
@@ -2386,6 +2389,32 @@ packages:
   applesauce-extra@4.1.0:
     resolution: {integrity: sha512-cUUd3zX+o+innCYGgusDA+8rJflzbBWJ0BI8wODDfhaPD3ZBgGYTU0V/GfUjZgqcayB8WIS1BHGlquxfOxvF6g==}
 
+  applesauce-extra@7.5.0:
+    resolution: {integrity: sha512-6NO2tY3cLJFtuGYCuHXq7HLJmvIfNKjCwW2/Fd10T7/XF9CvDGWp0Wwn2kWQu8nyG+VwI8U9VbmlZFBcKalpfA==}
+    peerDependencies:
+      '@contextvm/mcp-sdk': 1.30.0
+      '@contextvm/sdk': 0.13.10 || ^0.14.3
+      '@kehto/nip': ^0.8.1
+      '@kehto/runtime': ^0.31.1
+      '@kehto/services': ^0.36.0
+      '@kehto/shell': ^0.36.0
+      nostr-double-ratchet: 0.0.185
+    peerDependenciesMeta:
+      '@contextvm/mcp-sdk':
+        optional: true
+      '@contextvm/sdk':
+        optional: true
+      '@kehto/nip':
+        optional: true
+      '@kehto/runtime':
+        optional: true
+      '@kehto/services':
+        optional: true
+      '@kehto/shell':
+        optional: true
+      nostr-double-ratchet:
+        optional: true
+
   applesauce-loaders@4.2.0:
     resolution: {integrity: sha512-FA5JH3qTcxylciN9SfWPF9DjNyCX6ZLj8iBQo6K+sNQfFBLVqcHjSXDT+whJyJ/T/Obk2yF3HxB2hqFzv8nKzA==}
 
@@ -2494,6 +2523,15 @@ packages:
     peerDependenciesMeta:
       '@cashu/cashu-ts':
         optional: true
+      hls.js:
+        optional: true
+
+  blossom-client-sdk@5.2.1:
+    resolution: {integrity: sha512-vRlqngfBe0worTj7Ryhb0ondlkKNve/iBd6yYBXSxTj924EDX0TPvGHXONt4zbFqoGq33JOsUkBpBG08dZlK+A==}
+    engines: {node: '>=20.19.0'}
+    peerDependencies:
+      hls.js: ^1.6.16
+    peerDependenciesMeta:
       hls.js:
         optional: true
 
@@ -7409,6 +7447,24 @@ snapshots:
       - supports-color
       - typescript
 
+  applesauce-extra@7.5.0(@capacitor/core@8.5.3)(nostr-wasm@0.1.0)(typescript@5.9.3):
+    dependencies:
+      '@noble/hashes': 2.5.0
+      applesauce-core: 7.1.3(nostr-wasm@0.1.0)(typescript@5.9.3)
+      rxjs: 7.8.2
+    optionalDependencies:
+      applesauce-actions: 7.1.1(nostr-wasm@0.1.0)(typescript@5.9.3)
+      applesauce-common: 7.1.2(nostr-wasm@0.1.0)(typescript@5.9.3)
+      applesauce-loaders: 7.4.0(nostr-wasm@0.1.0)(typescript@5.9.3)
+      applesauce-relay: 7.2.0(nostr-wasm@0.1.0)(typescript@5.9.3)
+      applesauce-signers: 7.3.0(@capacitor/core@8.5.3)(nostr-wasm@0.1.0)(typescript@5.9.3)
+      blossom-client-sdk: 5.2.1
+    transitivePeerDependencies:
+      - '@capacitor/core'
+      - hls.js
+      - nostr-wasm
+      - typescript
+
   applesauce-loaders@4.2.0(typescript@5.9.3):
     dependencies:
       applesauce-core: 4.4.2(typescript@5.9.3)
@@ -7577,6 +7633,11 @@ snapshots:
   blossom-client-sdk@5.0.0:
     dependencies:
       '@noble/hashes': 1.8.0
+
+  blossom-client-sdk@5.2.1:
+    dependencies:
+      '@noble/hashes': 2.5.0
+    optional: true
 
   body-parser@2.3.0:
     dependencies:

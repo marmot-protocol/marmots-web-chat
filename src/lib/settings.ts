@@ -52,3 +52,19 @@ persist("auto-create-key-package", autoCreateKeyPackage$);
  */
 export const debugMode$ = new BehaviorSubject<boolean>(false);
 persist("debug-mode", debugMode$);
+
+/**
+ * Open Ranking service used to find people to @mention who aren't in the chat.
+ * Empty (the default) turns ranked search off: mentions then search only the
+ * chat's members on this device and nothing is sent anywhere. Names typed
+ * after `@` are sent to this service, unsigned.
+ */
+export const rankingService$ = new BehaviorSubject<string>("");
+persist("ranking-service", rankingService$);
+
+/**
+ * Id of the ranking method chosen on `rankingService$`; "" uses the service's
+ * default. A personalized method also sends the account's public key.
+ */
+export const rankingMethod$ = new BehaviorSubject<string>("");
+persist("ranking-method", rankingMethod$);

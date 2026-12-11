@@ -15,6 +15,7 @@ import {
   useMessageReactions,
 } from "@/hooks/use-group-chat";
 import { MediaAttachmentView } from "./media-attachment-view";
+import { MessageContent } from "./message-content";
 import { MessageActionsMenu } from "./message-actions-menu";
 import type { ReplyTarget } from "./types";
 
@@ -131,7 +132,9 @@ export const MessageItem = memo(function MessageItem({
                       pubkey={parent.pubkey}
                       className="font-medium opacity-80"
                     />
-                    <div className="truncate opacity-70">{parent.content}</div>
+                    <div className="truncate opacity-70">
+                      <MessageContent content={parent.content} />
+                    </div>
                   </>
                 ) : (
                   <span className="opacity-60">
@@ -160,7 +163,7 @@ export const MessageItem = memo(function MessageItem({
                 Attachment: {delivery.fileName}
               </div>
             )}
-            {message.content}
+            <MessageContent content={message.content} />
           </div>
         </MessageActionsMenu>
         {delivery?.status === "failed" && (
