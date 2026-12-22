@@ -123,6 +123,10 @@ export class MarmotAccount {
       bytesToHex(groupId),
       error,
     );
+  readonly #onDisbanded = (groupId: Uint8Array) =>
+    this.notify(`"${this.#groupLabel(groupId)}" was disbanded`);
+  readonly #onRemoved = (groupId: Uint8Array) =>
+    this.notify(`You were removed from "${this.#groupLabel(groupId)}"`);
   readonly #onGroupsUpdated = (groups: AppGroup[]) => {
     for (const [group, timeline] of this.#timelines) {
       if (groups.includes(group)) continue;
@@ -216,6 +220,8 @@ export class MarmotAccount {
     groups.on("updated", this.#onGroupsUpdated);
     groups.on("loadFailed", this.#onLoadFailed);
     groups.on("subscriptionEnded", this.#onSubscriptionEnded);
+    groups.on("disbanded", this.#onDisbanded);
+    groups.on("removed", this.#onRemoved);
     // Keeps every loaded, created, joined or imported group live until stop().
     groups.connectAll({ fallbackRelays: this.relays });
     await this.#restoreGroups();
@@ -303,6 +309,14 @@ export class MarmotAccount {
     groups.off("updated", this.#onGroupsUpdated);
     groups.off("loadFailed", this.#onLoadFailed);
     groups.off("subscriptionEnded", this.#onSubscriptionEnded);
+    groups.off("disbanded", this.#onDisbanded);
+    groups.off("removed", this.#onRemoved);
+  }
+
+  /** A group's display name for notices, falling back to its short ID. */
+  #groupLabel(groupId: Uint8Array): string {
+    const group = this.findGroup(bytesToHex(groupId));
+    return group ? groupName(group) : `${bytesToHex(groupId).slice(0, 8)}…`;
   }
 
   async #restoreGroups(): Promise<void> {

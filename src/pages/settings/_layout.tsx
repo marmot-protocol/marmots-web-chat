@@ -72,9 +72,14 @@ export function SettingsLayout() {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-3 border-b p-4">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/groups")}>
-          <IconArrowLeft data-icon="inline-start" /> Back
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Back"
+          onClick={() => navigate("/groups")}
+        >
+          <IconArrowLeft />
         </Button>
         <h1 className="font-semibold">Settings</h1>
       </header>
@@ -83,7 +88,7 @@ export function SettingsLayout() {
         onValueChange={(value) => navigate(`/settings/${value}`)}
         className="min-h-0 flex-1 gap-0 overflow-hidden"
       >
-        <div className="shrink-0 overflow-x-auto border-b px-4 py-2">
+        <div className="shrink-0 overflow-x-auto border-b px-3 py-2">
           <TabsList variant="line" aria-label="Settings sections">
             {SETTINGS_TABS.map((tab) => (
               <TabsTrigger key={tab.value} value={tab.value}>

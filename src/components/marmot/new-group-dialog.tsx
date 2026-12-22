@@ -6,7 +6,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -139,12 +138,12 @@ export function NewGroupDialog({
         if (!busy && !loading) onOpenChange(value);
       }}
     >
-      <DialogContent className="max-h-[80dvh] flex flex-col">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[80dvh] flex flex-col"
+      >
         <DialogHeader>
           <DialogTitle>New group</DialogTitle>
-          <DialogDescription>
-            Create an encrypted group. You'll be its first admin.
-          </DialogDescription>
         </DialogHeader>
         <div className="flex-1 overflow-y-auto">
           <FieldGroup>
@@ -181,16 +180,12 @@ export function NewGroupDialog({
                 }
                 disabled={busy}
               />
-              <FieldDescription>
-                {outboxRelays.length
-                  ? "Leave blank to use your outbox relays."
-                  : "Enter group relays here or configure your outbox in Settings."}
-              </FieldDescription>
+              {!outboxRelays.length && (
+                <FieldDescription>No outbox relays set.</FieldDescription>
+              )}
             </Field>
             <Field>
-              <FieldLabel htmlFor="group-contact">
-                Invite founding members (optional)
-              </FieldLabel>
+              <FieldLabel htmlFor="group-contact">Invite members</FieldLabel>
               <div className="flex gap-2">
                 <Input
                   id="group-contact"
@@ -210,10 +205,6 @@ export function NewGroupDialog({
                   Find
                 </Button>
               </div>
-              <FieldDescription>
-                Add contacts, then select one device per account to invite when
-                the group is created.
-              </FieldDescription>
             </Field>
             {loading && (
               <p className="text-sm text-muted-foreground" role="status">

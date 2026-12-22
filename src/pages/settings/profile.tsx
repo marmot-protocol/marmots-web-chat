@@ -40,7 +40,7 @@ export function ProfileSettings() {
     navigate("/signin", { state: { signOutWarnings: warnings } });
   };
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-4">
         <header className="flex flex-col gap-1">
           <h2 className="text-sm font-medium">Profile</h2>
@@ -86,7 +86,7 @@ export function ProfileSettings() {
               />
             </Field>
             <Button onClick={() => void save.run()} disabled={save.pending}>
-              {save.pending ? "Working…" : "Save profile"}
+              {save.pending ? "Saving…" : "Save profile"}
             </Button>
           </FieldGroup>
         </div>
@@ -110,11 +110,8 @@ export function ProfileSettings() {
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out of this device?</AlertDialogTitle>
             <AlertDialogDescription>
-              This deletes this device&apos;s key packages from your relays and
-              removes the account, its private key, and all of its groups,
-              messages, invites and media from this browser. You stay a member
-              of your groups; signing in again here needs a new invite. Save
-              your private key first if you have no other copy.
+              Deletes your key and all chats from this browser. Back up your
+              private key first.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

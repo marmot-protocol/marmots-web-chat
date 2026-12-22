@@ -68,3 +68,10 @@ persist("ranking-service", rankingService$);
  */
 export const rankingMethod$ = new BehaviorSubject<string>("");
 persist("ranking-method", rankingMethod$);
+
+/** Which list the sidebar shows: direct messages or groups. */
+export type SidebarTab = "dm" | "groups";
+
+/** The sidebar's active tab. Direct messages by default. */
+export const sidebarTab$ = new BehaviorSubject<SidebarTab>("dm");
+persist("sidebar-tab", sidebarTab$);

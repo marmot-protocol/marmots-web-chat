@@ -29,11 +29,11 @@ const SOURCE_LABEL: Record<ProfileCandidate["source"], string> = {
 function statusText(status: RankedSearchStatus, empty: boolean): string {
   switch (status) {
     case "off":
-      return "Searching this chat's members. Set a ranking service in Settings › Advanced to find others.";
+      return "Members only · ranking off in Settings › Advanced";
     case "loading":
       return "Searching…";
     case "failed":
-      return "Couldn't reach the search service. Pick a member or type an npub.";
+      return "Search service unreachable";
     default:
       return empty ? "No matches" : "";
   }

@@ -2,13 +2,6 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -68,86 +61,83 @@ export function SignInPage() {
   };
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Marmot Chat</CardTitle>
-          <CardDescription>
-            End-to-end encrypted group chat over Nostr (MLS). Use a local
-            identity or connect your browser extension.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Tabs defaultValue="create">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="create">New account</TabsTrigger>
-              <TabsTrigger value="import">Import key</TabsTrigger>
-            </TabsList>
+    <div className="flex h-dvh items-center justify-center overflow-y-auto p-4">
+      <div className="flex w-full max-w-md flex-col gap-4">
+        <header>
+          <h1 className="font-semibold">Marmot Chat</h1>
+          <p className="text-sm text-muted-foreground">
+            Encrypted group chat on Nostr
+          </p>
+        </header>
+        <Tabs defaultValue="create">
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="create">New account</TabsTrigger>
+            <TabsTrigger value="import">Import key</TabsTrigger>
+          </TabsList>
 
-            <TabsContent value="create" className="space-y-3 pt-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="name">Display name</Label>
-                <Input
-                  id="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Alice"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="relay">Home relay</Label>
-                <Input
-                  id="relay"
-                  value={relay}
-                  onChange={(e) => setRelay(e.target.value)}
-                />
-              </div>
-              <Button className="w-full" onClick={create}>
-                Generate identity
-              </Button>
-            </TabsContent>
-
-            <TabsContent value="import" className="space-y-3 pt-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="secret">Private key (nsec or hex)</Label>
-                <Input
-                  id="secret"
-                  type="password"
-                  value={secret}
-                  onChange={(e) => setSecret(e.target.value)}
-                  placeholder="nsec1…"
-                />
-              </div>
-              <Button
-                className="w-full"
-                onClick={importKey}
-                disabled={!secret.trim()}
-              >
-                Import
-              </Button>
-            </TabsContent>
-          </Tabs>
-          <Button
-            className="mt-3 w-full"
-            variant="outline"
-            disabled={connecting}
-            onClick={() => void connect()}
-          >
-            {connecting ? "Connecting…" : "Connect Nostr extension"}
-          </Button>
-          {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
-          {signOutWarnings.length > 0 && (
-            <div className="mt-3 flex flex-col gap-1 text-sm text-muted-foreground">
-              <p>Signed out, with some cleanup left undone:</p>
-              {signOutWarnings.map((warning) => (
-                <p key={warning} className="break-words text-xs">
-                  {warning}
-                </p>
-              ))}
+          <TabsContent value="create" className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="name">Display name</Label>
+              <Input
+                id="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Alice"
+              />
             </div>
-          )}
-        </CardContent>
-      </Card>
+            <div className="space-y-1.5">
+              <Label htmlFor="relay">Home relay</Label>
+              <Input
+                id="relay"
+                value={relay}
+                onChange={(e) => setRelay(e.target.value)}
+              />
+            </div>
+            <Button className="w-full" onClick={create}>
+              Generate identity
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="import" className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="secret">Private key (nsec or hex)</Label>
+              <Input
+                id="secret"
+                type="password"
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+                placeholder="nsec1…"
+              />
+            </div>
+            <Button
+              className="w-full"
+              onClick={importKey}
+              disabled={!secret.trim()}
+            >
+              Import
+            </Button>
+          </TabsContent>
+        </Tabs>
+        <Button
+          className="w-full"
+          variant="outline"
+          disabled={connecting}
+          onClick={() => void connect()}
+        >
+          {connecting ? "Connecting…" : "Connect Nostr extension"}
+        </Button>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {signOutWarnings.length > 0 && (
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+            <p>Signed out, with some cleanup left undone:</p>
+            {signOutWarnings.map((warning) => (
+              <p key={warning} className="break-words text-xs">
+                {warning}
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

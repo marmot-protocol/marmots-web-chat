@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Rumor } from "applesauce-core/helpers/event";
-import { Copy, Reply } from "lucide-react";
+import { IconArrowBackUp, IconCopy } from "@tabler/icons-react";
 
 import {
   ContextMenu,
@@ -85,7 +85,7 @@ export function MessageActionsMenu({
                     react(emoji);
                     setOpen(false);
                   }}
-                  className="rounded-full p-2 text-2xl hover:bg-accent active:scale-110 transition-transform"
+                  className="p-2 text-2xl hover:bg-accent active:scale-110 transition-transform"
                 >
                   {emoji}
                 </button>
@@ -98,18 +98,18 @@ export function MessageActionsMenu({
                   reply();
                   setOpen(false);
                 }}
-                className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm hover:bg-accent"
+                className="flex items-center gap-3 px-3 py-3 text-left text-sm hover:bg-accent"
               >
-                <Reply className="size-5" /> Reply
+                <IconArrowBackUp className="size-5" /> Reply
               </button>
               <button
                 onClick={() => {
                   copy();
                   setOpen(false);
                 }}
-                className="flex items-center gap-3 rounded-lg px-3 py-3 text-left text-sm hover:bg-accent"
+                className="flex items-center gap-3 px-3 py-3 text-left text-sm hover:bg-accent"
               >
-                <Copy className="size-5" /> Copy text
+                <IconCopy className="size-5" /> Copy text
               </button>
             </div>
           </DrawerContent>
@@ -136,10 +136,10 @@ export function MessageActionsMenu({
         </div>
         <ContextMenuSeparator />
         <ContextMenuItem disabled={readOnly || !onReply} onSelect={reply}>
-          <Reply className="size-4" /> Reply
+          <IconArrowBackUp className="size-4" /> Reply
         </ContextMenuItem>
         <ContextMenuItem onSelect={copy}>
-          <Copy className="size-4" /> Copy text
+          <IconCopy className="size-4" /> Copy text
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

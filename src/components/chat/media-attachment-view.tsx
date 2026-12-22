@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { Download, FileWarning, ImageIcon } from "lucide-react";
+import { IconDownload, IconFileAlert, IconPhoto } from "@tabler/icons-react";
 import {
   safeMediaFilename,
   type HistoricalMediaAttachment,
@@ -85,11 +85,11 @@ export const MediaAttachmentView = memo(function MediaAttachmentView({
         disabled={pending}
         onClick={() => setRequested(true)}
         className={cn(
-          "flex w-full items-center gap-2 border px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60",
-          mine ? "border-primary-foreground/30" : "border-foreground/20",
+          "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-accent disabled:opacity-60",
+          mine ? "bg-primary-foreground/10" : "bg-background/50",
         )}
       >
-        <Download className="size-4 shrink-0" />
+        <IconDownload className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{filename}</span>
       </button>
     );
@@ -106,7 +106,7 @@ export const MediaAttachmentView = memo(function MediaAttachmentView({
           isImage ? { aspectRatio: aspectRatio(attachment.dim) } : undefined
         }
       >
-        <ImageIcon className="size-4 shrink-0 animate-pulse" />
+        <IconPhoto className="size-4 shrink-0 animate-pulse" />
         <span className="truncate opacity-70">Loading {filename}…</span>
       </div>
     );
@@ -115,7 +115,7 @@ export const MediaAttachmentView = memo(function MediaAttachmentView({
   if (media.status === "error") {
     return (
       <div className="flex items-center gap-2 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-        <FileWarning className="size-4 shrink-0" />
+        <IconFileAlert className="size-4 shrink-0" />
         <span className="truncate">
           Couldn’t load {filename}: {media.error}
         </span>
@@ -147,11 +147,11 @@ export const MediaAttachmentView = memo(function MediaAttachmentView({
       href={media.objectUrl}
       download={filename}
       className={cn(
-        "flex items-center gap-2 border px-3 py-2 text-sm hover:bg-accent",
-        mine ? "border-primary-foreground/30" : "border-foreground/20",
+        "flex items-center gap-2 px-3 py-2 text-sm hover:bg-accent",
+        mine ? "bg-primary-foreground/10" : "bg-background/50",
       )}
     >
-      <Download className="size-4 shrink-0" />
+      <IconDownload className="size-4 shrink-0" />
       <span className="min-w-0 flex-1 truncate">{filename}</span>
       <span className="shrink-0 text-xs opacity-70">
         {formatBytes(media.size)}

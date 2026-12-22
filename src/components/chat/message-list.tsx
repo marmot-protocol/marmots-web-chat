@@ -78,7 +78,7 @@ export const MessageList = memo(function MessageList({
       )}
       {rows.length === 0 && (
         <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-          No messages yet — say hello.
+          No messages
         </div>
       )}
       {rows.map(({ key, message, delivery }) => (

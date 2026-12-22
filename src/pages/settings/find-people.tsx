@@ -81,19 +81,14 @@ function RankingMethodField({ service }: { service: string }) {
         </SelectContent>
       </Select>
       <FieldDescription>
-        {loaded.state === "loading" && "Asking the service for its methods…"}
-        {loaded.state === "failed" &&
-          "Couldn't load this service's methods. Searches use its default."}
+        {loaded.state === "loading" && "Loading…"}
+        {loaded.state === "failed" && "Couldn't load methods."}
         {loaded.state === "ready" &&
           methods.length === 0 &&
-          "This service publishes no method for searching people."}
-        {unknown &&
-          `“${cleanText(method, 40)}” isn't offered by this service, so it ranks by its default.`}
-        {chosen &&
-          (cleanText(chosen.description, 200) ||
-            "Ranks by the method you chose.")}
-        {chosen?.pov &&
-          " Personalized: your public key is sent with each search."}
+          "No people-search methods."}
+        {unknown && `“${cleanText(method, 40)}” unavailable; using default.`}
+        {chosen && cleanText(chosen.description, 120)}
+        {chosen?.pov && " Sends your public key."}
       </FieldDescription>
     </Field>
   );
@@ -125,17 +120,13 @@ export function FindPeopleSettings() {
       <header className="flex flex-col gap-1">
         <h2 className="text-sm font-medium">Find people</h2>
         <p className="text-xs text-muted-foreground">
-          Typing <code>@name</code> in a chat always searches that chat&apos;s
-          members on this device. With an Open Ranking service set, the name you
-          type after <code>@</code> is also sent to it, unsigned, to find people
-          outside the chat. Nothing else is sent: not the chat, its members or
-          your messages. Leave it empty to keep ranked search off.
+          Names typed after <code>@</code> are sent to this service.
         </p>
       </header>
       <FieldGroup>
         <Field data-invalid={!!error || undefined}>
           <FieldLabel htmlFor="ranking-service">
-            Open Ranking service address
+            Open Ranking service
           </FieldLabel>
           <div className="flex gap-2">
             <Input
@@ -162,11 +153,7 @@ export function FindPeopleSettings() {
           {error ? (
             <FieldError>{error}</FieldError>
           ) : (
-            <FieldDescription>
-              {service
-                ? `Ranked search is on, using ${service}.`
-                : "Ranked search is off."}
-            </FieldDescription>
+            !service && <FieldDescription>Off</FieldDescription>
           )}
         </Field>
         {service && <RankingMethodField service={service} />}

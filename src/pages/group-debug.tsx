@@ -1,7 +1,7 @@
 import type { AppGroup as MarmotGroup } from "@/lib/marmot/types";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ArrowLeft, GitFork } from "lucide-react";
+import { IconArrowLeft } from "@tabler/icons-react";
 import { use$ } from "applesauce-react/hooks";
 
 import type { ForkTreeNodeView } from "@internet-privacy/marmot-ts/client";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ForkGraph } from "@/components/marmot/fork-graph";
 import { useGroup } from "@/hooks/use-marmot";
+import { groupName } from "@/lib/marmot/actions/guards";
 import { useGroupDebug } from "@/hooks/use-group-debug";
 import { debugMode$ } from "@/lib/settings";
 
@@ -54,20 +55,19 @@ function GroupDebugView({
   const [selected, setSelected] = useState<ForkTreeNodeView | null>(null);
 
   const forkCount = view.tips.length;
-  const name = group.groupData?.name || group.idStr.slice(0, 8);
+  const name = groupName(group);
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-2 border-b p-3">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
         <Button
           size="icon"
           variant="ghost"
           onClick={() => navigate(`/groups/${groupId}`)}
           title="Back to chat"
         >
-          <ArrowLeft className="size-4" />
+          <IconArrowLeft />
         </Button>
-        <GitFork className="size-4 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <div className="truncate font-semibold">{name} — debug</div>
           <div className="truncate font-mono text-xs text-muted-foreground">
@@ -79,10 +79,8 @@ function GroupDebugView({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="w-full min-w-0 space-y-4 p-4">
           {!debugEnabled && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-              Debug mode is off, so fork history is in-memory only and is
-              rebuilt from the current tip after a reload. Enable it in Settings
-              → Developer and sign in again to persist the full fork history.
+            <div className="bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              Debug mode off: fork history resets on reload.
             </div>
           )}
 
@@ -105,10 +103,8 @@ function GroupDebugView({
           </div>
 
           {forkCount > 1 && (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
-              <strong>{forkCount} competing branches</strong> observed. Your
-              client follows the canonical branch (filled accent nodes); the
-              others are forks it has seen but not adopted.
+            <div className="bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              {forkCount} competing branches. Filled nodes are canonical.
             </div>
           )}
 
@@ -131,22 +127,14 @@ function GroupDebugView({
                 ({pending.length})
               </span>
             </h2>
-            <p className="text-xs text-muted-foreground">
-              Group events received but not yet decrypted into the tree —
-              usually a message awaiting its commit, or a fork message awaiting
-              its branch. One that lingers is an event this client could never
-              read.
-            </p>
             {pending.length === 0 ? (
-              <div className="rounded-md border bg-card px-3 py-4 text-center text-sm text-muted-foreground">
-                No pending events — everything received has been processed.
-              </div>
+              <p className="text-xs text-muted-foreground">None</p>
             ) : (
-              <ul className="divide-y rounded-md border bg-card">
+              <ul className="divide-y">
                 {pending.map((event) => (
                   <li
                     key={event.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-xs"
+                    className="flex items-center justify-between gap-2 py-2 font-mono text-xs"
                   >
                     <span className="truncate text-muted-foreground">
                       {event.id.slice(0, 16)}…
@@ -177,10 +165,7 @@ function Stat({
 }) {
   return (
     <div
-      className={
-        "rounded-md border px-3 py-1.5 " +
-        (highlight ? "border-amber-500/50 bg-amber-500/10" : "bg-card")
-      }
+      className={"px-3 py-1.5 " + (highlight ? "bg-amber-500/10" : "bg-muted")}
     >
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
         {label}
@@ -192,7 +177,7 @@ function Stat({
 
 function NodeDetail({ node }: { node: ForkTreeNodeView }) {
   return (
-    <div className="space-y-1.5 rounded-md border bg-card p-3 text-xs">
+    <div className="space-y-1.5 bg-muted p-3 text-xs">
       <div className="flex items-center gap-2">
         <span className="font-semibold">epoch {node.epoch}</span>
         {node.isCanonicalTip && <Badge>live tip</Badge>}

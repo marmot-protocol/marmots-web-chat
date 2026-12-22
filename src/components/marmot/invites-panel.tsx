@@ -1,16 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { IconUsers } from "@tabler/icons-react";
-
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -57,6 +47,7 @@ function InviteDetailsDialog({
   onJoin,
   onDismiss,
   busy,
+  joining,
   preview,
 }: {
   entry: InviteEntry;
@@ -65,6 +56,7 @@ function InviteDetailsDialog({
   onJoin: () => void;
   onDismiss: () => void;
   busy: boolean;
+  joining: boolean;
   preview: WelcomePreview | null;
 }) {
   const group = preview?.group;
@@ -147,7 +139,7 @@ function InviteDetailsDialog({
             Dismiss
           </Button>
           <Button disabled={!entry.joinable || busy} onClick={onJoin}>
-            {busy ? "Accepting…" : "Accept invite"}
+            {joining ? "Accepting…" : "Accept invite"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -184,45 +176,25 @@ function InviteRow({ entry }: { entry: InviteEntry }) {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-start gap-3">
-          <IconUsers className="size-8 shrink-0 text-muted-foreground" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <CardTitle>
-              <h2 className="break-words">
-                {preview?.group?.name ||
-                  (preview ? "Encrypted group invite" : "Loading group name…")}
-              </h2>
-            </CardTitle>
-            <CardDescription className="flex items-center gap-2">
-              <UserAvatar pubkey={entry.invite.pubkey} size={24} />
-              <span className="min-w-0">
-                Invited by <UserName pubkey={entry.invite.pubkey} />
-              </span>
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {entry.joinable ? (
-          <p className="text-sm text-muted-foreground">
-            You’ve been invited to join this group.
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            This invite can no longer be accepted because its key package is
-            unavailable. Ask the sender for a new invite.
-          </p>
-        )}
-      </CardContent>
-      <CardFooter className="flex flex-wrap gap-2">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0">
+      <UserAvatar pubkey={entry.invite.pubkey} size={32} />
+      <div className="min-w-40 flex-1">
+        <h2 className="truncate text-sm font-medium">
+          {preview?.group?.name ||
+            (preview ? "Encrypted group invite" : "Loading…")}
+        </h2>
+        <p className="truncate text-xs text-muted-foreground">
+          Invited by <UserName pubkey={entry.invite.pubkey} />
+          {!entry.joinable && " · Expired"}
+        </p>
+      </div>
+      <div className="flex shrink-0 gap-1">
         <Button
           size="sm"
           disabled={!client || !entry.joinable || busy}
           onClick={() => void join()}
         >
-          {busy ? "Working…" : "Accept invite"}
+          {joinAction.pending ? "Accepting…" : "Accept"}
         </Button>
         <Button
           size="sm"
@@ -230,7 +202,7 @@ function InviteRow({ entry }: { entry: InviteEntry }) {
           disabled={busy}
           onClick={() => void dismiss()}
         >
-          Dismiss
+          {dismissAction.pending ? "Dismissing…" : "Dismiss"}
         </Button>
         <Button
           size="sm"
@@ -240,7 +212,7 @@ function InviteRow({ entry }: { entry: InviteEntry }) {
         >
           Details
         </Button>
-      </CardFooter>
+      </div>
       <InviteDetailsDialog
         entry={entry}
         open={details}
@@ -248,9 +220,10 @@ function InviteRow({ entry }: { entry: InviteEntry }) {
         onJoin={() => void join()}
         onDismiss={() => void dismiss()}
         busy={busy}
+        joining={joinAction.pending}
         preview={preview}
       />
-    </Card>
+    </li>
   );
 }
 
@@ -268,21 +241,24 @@ export function InvitesPanel({
   if (invites.length === 0) {
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        No pending invites.
+        No invites
+      </p>
+    );
+  }
+
+  if (visible.length === 0) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        No available invites
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      {visible.length === 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          No acceptable invites.
-        </p>
-      )}
+    <ul className="divide-y">
       {visible.map((entry) => (
         <InviteRow key={entry.invite.id} entry={entry} />
       ))}
-    </div>
+    </ul>
   );
 }

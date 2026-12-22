@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getGroupMemberPubkeys } from "@internet-privacy/marmot-ts";
-import { Paperclip, SendHorizonal, X } from "lucide-react";
+import { IconPaperclip, IconSend, IconX } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -33,24 +33,20 @@ function FilePreview({ file, onRemove }: { file: File; onRemove: () => void }) {
   }, [file]);
 
   return (
-    <div className="flex items-center gap-1.5 rounded border bg-background py-1 pr-1 pl-2 text-xs">
+    <div className="flex items-center gap-1.5 bg-muted py-1 pr-1 pl-2 text-xs">
       {url ? (
-        <img
-          src={url}
-          alt={file.name}
-          className="size-6 rounded object-cover"
-        />
+        <img src={url} alt={file.name} className="size-6 object-cover" />
       ) : (
-        <Paperclip className="size-3.5 opacity-60" />
+        <IconPaperclip className="size-3.5 opacity-60" />
       )}
       <span className="max-w-32 truncate">{file.name}</span>
       <button
         type="button"
         onClick={onRemove}
-        className="rounded p-0.5 hover:bg-accent"
+        className="p-0.5 hover:bg-accent"
         aria-label={`Remove ${file.name}`}
       >
-        <X className="size-3" />
+        <IconX className="size-3" />
       </button>
     </div>
   );
@@ -228,7 +224,7 @@ export function MessageComposer({
       }}
     >
       {reply && (
-        <div className="mb-2 flex items-center justify-between rounded bg-muted px-2 py-1 text-xs">
+        <div className="mb-2 flex items-center justify-between bg-muted px-2 py-1 text-xs">
           <span className="truncate">
             Replying to{" "}
             <UserName pubkey={reply.pubkey} className="font-medium" />:{" "}
@@ -242,7 +238,7 @@ export function MessageComposer({
             className="size-5"
             onClick={onClearReply}
           >
-            <X className="size-3" />
+            <IconX className="size-3" />
           </Button>
         </div>
       )}
@@ -295,7 +291,7 @@ export function MessageComposer({
                 : "Media isn’t enabled for this group"
           }
         >
-          <Paperclip className="size-4" />
+          <IconPaperclip className="size-4" />
         </Button>
         <Textarea
           ref={textarea}
@@ -350,7 +346,7 @@ export function MessageComposer({
           onClick={() => void send()}
           disabled={!canSend}
         >
-          <SendHorizonal className="size-4" />
+          <IconSend className="size-4" />
         </Button>
       </div>
     </div>

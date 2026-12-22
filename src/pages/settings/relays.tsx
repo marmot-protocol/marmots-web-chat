@@ -26,20 +26,12 @@ export function RelaySettings() {
     <section className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
         <h2 className="text-sm font-medium">Relays</h2>
-        <p className="text-xs text-muted-foreground">
-          Outbox (NIP-65) is where your key packages live; inbox (kind 10050) is
-          where invites are delivered. One relay per line.
-        </p>
       </header>
       <div>
         <FieldGroup>
           {(!outboxRelays?.length || !inboxRelays?.length) && (
             <Alert>
-              <AlertTitle>Finish relay setup</AlertTitle>
-              <AlertDescription>
-                Set both lists so others can find your key package and deliver
-                invites.
-              </AlertDescription>
+              <AlertTitle>Set both relay lists to receive invites</AlertTitle>
             </Alert>
           )}
           <Button
@@ -47,7 +39,7 @@ export function RelaySettings() {
             disabled={busy}
             onClick={() => void refresh.run()}
           >
-            Retry relay discovery
+            {refresh.pending ? "Reloading…" : "Reload from relays"}
           </Button>
           <Field>
             <FieldLabel htmlFor="r-outbox">Outbox relays</FieldLabel>
@@ -56,6 +48,7 @@ export function RelaySettings() {
               value={outbox}
               onChange={(e) => setOutbox(e.target.value)}
               rows={3}
+              placeholder="wss://…"
             />
           </Field>
           <Field>
@@ -65,6 +58,7 @@ export function RelaySettings() {
               value={inbox}
               onChange={(e) => setInbox(e.target.value)}
               rows={3}
+              placeholder="wss://…"
             />
           </Field>
           <Button
@@ -73,7 +67,7 @@ export function RelaySettings() {
             }
             disabled={busy}
           >
-            {save.pending ? "Working…" : "Publish relay lists"}
+            {save.pending ? "Publishing…" : "Publish"}
           </Button>
         </FieldGroup>
       </div>

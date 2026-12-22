@@ -123,9 +123,8 @@ export function KeyPackagesCard() {
     <section className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
         <h2 className="text-sm font-medium">Key packages</h2>
-        <p className="text-xs text-muted-foreground">
-          Key packages let others invite you. Your current client publishes
-          under slot <span className="font-mono">{clientId ?? "…"}</span>.
+        <p className="font-mono text-xs text-muted-foreground">
+          {clientId ?? "…"}
         </p>
       </header>
       <div className="flex flex-col gap-3">
@@ -133,12 +132,7 @@ export function KeyPackagesCard() {
           <Alert>
             <AlertTitle>Legacy key packages</AlertTitle>
             <AlertDescription className="flex flex-col gap-2">
-              <p>
-                {legacyCount} package(s) use an older proof or slot format and
-                cannot be used for new invites. Retiring them deletes their
-                private keys and published events; pending older invites may no
-                longer be joinable.
-              </p>
+              <p>{legacyCount} can no longer be used for invites.</p>
               {confirmPurge ? (
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -164,7 +158,7 @@ export function KeyPackagesCard() {
                   disabled={!account || busy}
                   onClick={() => setConfirmPurge(true)}
                 >
-                  Retire legacy packages
+                  {purge.pending ? "Retiring…" : "Retire legacy packages"}
                 </Button>
               )}
             </AlertDescription>
@@ -176,20 +170,20 @@ export function KeyPackagesCard() {
             onClick={() => void publish.run()}
             disabled={!account || busy}
           >
-            Publish new
+            {publish.pending ? "Publishing…" : "Publish new"}
           </Button>
           <Button
             variant="outline"
             onClick={() => void rotate.run()}
             disabled={!account || busy}
           >
-            Rotate current
+            {rotate.pending ? "Rotating…" : "Rotate current"}
           </Button>
         </div>
         {sorted.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No key packages yet.</p>
+          <p className="text-sm text-muted-foreground">No key packages</p>
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="divide-y">
             {sorted.map((pkg) => (
               <KeyPackageRow
                 key={hex(pkg.keyPackageRef)}

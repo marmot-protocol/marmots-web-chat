@@ -15,13 +15,7 @@ export function AdvancedSettings() {
         <header className="flex flex-col gap-1">
           <h2 className="text-sm font-medium">Advanced</h2>
           <p className="text-xs text-muted-foreground">
-            Debug mode configures the marmot engine to retain and process{" "}
-            <em>everything</em>: the full per-group fork-history tree is
-            persisted (so it survives reloads) and undecryptable events are kept
-            for retry. Each group then gets a debug view with a fork graph and
-            pending-events list, so you can see at a glance when a fork happens
-            and which branch your client is following. Takes effect after you
-            sign in again or reload.
+            Keeps fork history and unreadable events. Applies after reload.
           </p>
         </header>
         <div>

@@ -26,7 +26,7 @@ export function QRImage({
     <img
       src={src}
       alt="QR code"
-      className={cn("aspect-square w-full rounded-lg bg-white p-3", className)}
+      className={cn("aspect-square w-full bg-white p-3", className)}
     />
   );
 }

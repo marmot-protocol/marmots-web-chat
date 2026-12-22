@@ -226,6 +226,25 @@ describe("account runtime and actions", () => {
     );
   });
 
+  it("tells the user when a group is disbanded or they are removed", async () => {
+    const { account, client } = fixture({
+      packages: [pkg()],
+      groups: [group()],
+    });
+    await account.start();
+    // The fixture group's idStr is "aa".
+    client.groups.emit("disbanded", new Uint8Array([0xaa]), {
+      actorPubkey: PUBKEY,
+      commitDigest: new Uint8Array(32),
+    });
+    client.groups.emit("removed", new Uint8Array([0xbb]));
+    const texts = account.notices$.value.map((line) => line.text);
+    expect(texts).toContain('"Saved group" was disbanded');
+    expect(texts).toContain('You were removed from "bb…"');
+    account.stop();
+    expect(client.groups.listenerCount()).toBe(0);
+  });
+
   it("reads the chat window from group.store and releases it when the group unloads", async () => {
     const saved = group();
     const { account, client } = fixture({

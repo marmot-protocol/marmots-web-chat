@@ -5,7 +5,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -102,13 +101,9 @@ export function InviteDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent>
+      <DialogContent aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Invite to group</DialogTitle>
-          <DialogDescription>
-            Enter a contact's npub or name@domain. We'll fetch their published
-            key packages.
-          </DialogDescription>
         </DialogHeader>
 
         <div className="flex gap-2">
@@ -134,17 +129,14 @@ export function InviteDialog({
           </p>
         )}
         {result && (
-          <div className="max-h-64 space-y-2 overflow-y-auto">
+          <div className="max-h-64 divide-y overflow-y-auto">
             {result.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 No key packages found.
               </p>
             )}
             {result.map((c) => (
-              <label
-                key={c.id}
-                className="flex items-start gap-2 rounded border p-2 text-sm"
-              >
+              <label key={c.id} className="flex items-start gap-2 py-2 text-sm">
                 <Checkbox
                   checked={selected.has(c.id)}
                   disabled={!c.invitable}

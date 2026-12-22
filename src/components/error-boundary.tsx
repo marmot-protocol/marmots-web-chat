@@ -1,5 +1,5 @@
-import { AlertCircle } from "lucide-react";
 import { type ReactNode } from "react";
+import { IconAlertCircle } from "@tabler/icons-react";
 import { ErrorBoundary as ReactErrorBoundary } from "react-error-boundary";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
@@ -10,7 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 function ErrorFallback({ error }: { error: Error | unknown }) {
   return (
     <Alert variant="destructive">
-      <AlertCircle className="h-4 w-4" />
+      <IconAlertCircle className="size-4" />
       <AlertTitle>Error</AlertTitle>
       <AlertDescription>
         {error instanceof Error ? error.message : String(error)}

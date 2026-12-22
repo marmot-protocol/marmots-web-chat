@@ -1,4 +1,5 @@
 import { npubEncode } from "applesauce-core/helpers/pointers";
+import { getMarmotGroupView } from "@internet-privacy/marmot-ts/core";
 
 import type { AppGroup } from "@/lib/marmot/types";
 
@@ -13,12 +14,38 @@ export function npubShort(pubkey: string): string {
 }
 
 /**
- * A group's display name, falling back to its short ID.
+ * A group's display name, falling back to its short ID. A disbanded group has
+ * no `groupData`, so its name is read from the retained group state instead.
  * @param group - Loaded group.
  * @returns The name from group metadata, or the first ID characters.
  */
 export function groupName(group: AppGroup): string {
-  return group.groupData?.name || `${group.idStr.slice(0, 8)}…`;
+  let name = group.groupData?.name;
+  if (!name) {
+    try {
+      name = getMarmotGroupView(group.state)?.name;
+    } catch {}
+  }
+  return name || `${group.idStr.slice(0, 8)}…`;
+}
+
+/**
+ * Whether a group can no longer change: it was disbanded or this account was removed.
+ * @param group - Loaded group.
+ * @returns True for disbanded and removed groups.
+ */
+export function isGroupClosed(group: AppGroup): boolean {
+  return group.status !== "active";
+}
+
+/**
+ * Who disbanded a group.
+ * @param group - Loaded group.
+ * @returns The disbanding admin's hex pubkey, or undefined when the group was not disbanded.
+ */
+export function disbandedBy(group: AppGroup): string | undefined {
+  if (group.status !== "disbanded") return undefined;
+  return group.session.terminalTombstone?.actorPubkey;
 }
 
 /**

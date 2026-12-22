@@ -2,6 +2,7 @@ import { Proposals } from "@internet-privacy/marmot-ts/client";
 import type { Proposal } from "@internet-privacy/marmot-ts/mls";
 
 import {
+  isGroupClosed,
   npubShort,
   requireActiveGroup,
   requireAdmin,
@@ -135,16 +136,17 @@ export async function leaveGroup(
 }
 
 /**
- * Delete an unsupported (older-profile) group's local state.
+ * Delete a closed (disbanded or removed) or unsupported group from this device:
+ * its messages, media keys and cache, and group state. Nothing is published.
  * @param client - The account's Marmot client.
- * @param group - Unsupported group to remove from this device.
+ * @param group - Group to forget; active, supported groups must be left instead.
  */
-export async function removeLegacyGroup(
+export async function forgetGroup(
   client: AppMarmotClient,
   group: AppGroup,
 ): Promise<void> {
-  if (group.profileSupport.kind !== "unsupported")
-    throw new Error("Use Leave group for current groups");
+  if (group.profileSupport.kind !== "unsupported" && !isGroupClosed(group))
+    throw new Error("Use Leave group for groups you are still a member of");
   await client.groups.destroy(group.id);
 }
 

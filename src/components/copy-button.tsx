@@ -1,5 +1,5 @@
-import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState } from "react";
+import { IconCheck, IconCopy } from "@tabler/icons-react";
 import type { ComponentProps } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -32,9 +32,9 @@ export function CopyButton({ text, className, ...props }: CopyButtonProps) {
   return (
     <Button onClick={handleCopy} className={cn(className)} {...props}>
       {copied ? (
-        <CheckIcon className="h-4 w-4 text-green-600" />
+        <IconCheck className="size-4 text-green-600" />
       ) : (
-        <CopyIcon className="h-4 w-4" />
+        <IconCopy className="size-4" />
       )}
     </Button>
   );

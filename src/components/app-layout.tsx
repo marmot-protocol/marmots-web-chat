@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
-import { Inbox, Plus, QrCode, Settings } from "lucide-react";
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconInbox,
+  IconMessage,
+  IconPlus,
+  IconQrcode,
+  IconSettings,
+  IconUsersGroup,
+} from "@tabler/icons-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MyQrDialog } from "@/components/marmot/my-qr-dialog";
@@ -19,41 +28,117 @@ import {
   useWatchedInvites,
 } from "@/hooks/use-marmot";
 import { summarizeKeyPackages } from "@/lib/marmot/key-packages";
+import { groupName, isGroupClosed } from "@/lib/marmot/actions/guards";
+import { dmPeer, isDirectMessage } from "@/lib/marmot/direct-messages";
+import { sidebarTab$ } from "@/lib/settings";
 import { NewGroupDialog } from "@/components/marmot/new-group-dialog";
+import { NewDirectMessageDialog } from "@/components/marmot/new-direct-message-dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import type { AppGroup } from "@/lib/marmot/types";
+import type { SidebarTab } from "@/lib/settings";
 
-function GroupList() {
-  const groups = useGroups() ?? [];
+/** Whether a group belongs on the "dm" or the "groups" sidebar tab. */
+function sidebarTabOf(group: AppGroup): SidebarTab {
+  return isDirectMessage(group) ? "dm" : "groups";
+}
 
-  if (groups.length === 0) {
-    return (
-      <p className="px-2 py-4 text-center text-sm text-muted-foreground">
-        No groups yet. Create one to start chatting.
-      </p>
-    );
-  }
+function GroupLink({
+  group,
+  me,
+  muted,
+}: {
+  group: AppGroup;
+  me?: string;
+  muted?: boolean;
+}) {
+  const peer = me ? dmPeer(group, me) : undefined;
+  return (
+    <NavLink
+      to={`/groups/${group.idStr}`}
+      className={({ isActive }) =>
+        cn(
+          "flex items-center gap-2 px-2 py-1.5 text-sm",
+          isActive ? "bg-accent" : "hover:bg-accent/50",
+          muted && "text-muted-foreground",
+        )
+      }
+    >
+      {peer ? (
+        <>
+          <UserAvatar
+            pubkey={peer}
+            size={32}
+            className={cn(muted && "opacity-50 grayscale")}
+          />
+          <UserName pubkey={peer} className="truncate" />
+        </>
+      ) : (
+        <>
+          <span
+            className={cn(
+              "size-8 shrink-0 overflow-hidden bg-muted",
+              muted && "opacity-50 grayscale",
+            )}
+          >
+            <Jdenticon value={group.idStr} size={32} />
+          </span>
+          <span className="truncate">{groupName(group)}</span>
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+function GroupList({ tab, me }: { tab: SidebarTab; me?: string }) {
+  const groups = (useGroups() ?? []).filter(
+    (group) => sidebarTabOf(group) === tab,
+  );
+  const location = useLocation();
+  const [showClosed, setShowClosed] = useState(false);
+  const active = groups.filter((group) => !isGroupClosed(group));
+  const closed = groups.filter(isGroupClosed);
+  // Open the section when one of its groups is opened, e.g. from a link.
+  const viewingClosed = closed.some((group) =>
+    location.pathname.startsWith(`/groups/${group.idStr}`),
+  );
+  useEffect(() => {
+    if (viewingClosed) setShowClosed(true);
+  }, [viewingClosed]);
 
   return (
     <div className="space-y-0.5">
-      {groups.map((group) => (
-        <NavLink
-          key={group.idStr}
-          to={`/groups/${group.idStr}`}
-          className={({ isActive }) =>
-            cn(
-              "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm",
-              isActive ? "bg-accent" : "hover:bg-accent/50",
-            )
-          }
-        >
-          <span className="size-8 shrink-0 overflow-hidden rounded-md bg-muted">
-            <Jdenticon value={group.idStr} size={32} />
-          </span>
-          <span className="truncate">
-            {group.groupData?.name || group.idStr.slice(0, 8)}
-          </span>
-        </NavLink>
-      ))}
+      {active.length === 0 ? (
+        <p className="px-2 py-1.5 text-sm text-muted-foreground">
+          {tab === "dm" ? "No direct messages" : "No groups"}
+        </p>
+      ) : (
+        active.map((group) => (
+          <GroupLink key={group.idStr} group={group} me={me} />
+        ))
+      )}
+      {closed.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={showClosed}
+            onClick={() => setShowClosed(!showClosed)}
+            className="flex w-full items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent/50"
+          >
+            {showClosed ? (
+              <IconChevronDown size={14} />
+            ) : (
+              <IconChevronRight size={14} />
+            )}
+            <span className="flex-1 text-left">Disbanded / removed</span>
+            <span>{closed.length}</span>
+          </button>
+          {showClosed &&
+            closed.map((group) => (
+              <GroupLink key={group.idStr} group={group} me={me} muted />
+            ))}
+        </>
+      )}
     </div>
   );
 }
@@ -67,6 +152,17 @@ export function AppLayout() {
   const isMobile = useIsMobile();
   const location = useLocation();
   const [newGroup, setNewGroup] = useState(false);
+  const [newDm, setNewDm] = useState(false);
+  const tab = use$(sidebarTab$) ?? "dm";
+  const groups = useGroups();
+  // Show the tab the open group belongs to, e.g. after following a link.
+  const openGroup = groups?.find((group) =>
+    location.pathname.startsWith(`/groups/${group.idStr}`),
+  );
+  const openTab = openGroup ? sidebarTabOf(openGroup) : undefined;
+  useEffect(() => {
+    if (openTab) sidebarTab$.next(openTab);
+  }, [openTab]);
   const [dismissedStatus, setDismissedStatus] = useState(-1);
   const notice = [...(notices ?? [])]
     .reverse()
@@ -110,16 +206,33 @@ export function AppLayout() {
             !showSidebar && "hidden",
           )}
         >
-          <div className="flex items-center justify-between border-b p-3">
+          <div className="flex h-14 shrink-0 items-center justify-between border-b px-3">
             <span className="font-semibold">Marmot Chat</span>
             <Button
               size="icon"
               variant="ghost"
-              onClick={() => setNewGroup(true)}
+              title={tab === "dm" ? "New direct message" : "New group"}
+              onClick={() =>
+                tab === "dm" ? setNewDm(true) : setNewGroup(true)
+              }
             >
-              <Plus className="size-4" />
+              <IconPlus />
             </Button>
           </div>
+          <Tabs
+            value={tab}
+            onValueChange={(value) => sidebarTab$.next(value as SidebarTab)}
+            className="border-b"
+          >
+            <TabsList variant="line" className="w-full">
+              <TabsTrigger value="dm">
+                <IconMessage /> Direct messages
+              </TabsTrigger>
+              <TabsTrigger value="groups">
+                <IconUsersGroup /> Groups
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           <div className="flex-1 space-y-4 overflow-y-auto p-2">
             {invites.length > 0 && (
@@ -133,14 +246,12 @@ export function AppLayout() {
                   )
                 }
               >
-                <Inbox className="size-4" />
+                <IconInbox className="size-4" />
                 <span className="flex-1">Invites</span>
-                <Badge variant={invites.length ? "default" : "secondary"}>
-                  {invites.length}
-                </Badge>
+                <Badge>{invites.length}</Badge>
               </NavLink>
             )}
-            <GroupList />
+            <GroupList tab={tab} me={account?.pubkey} />
           </div>
 
           <div className="flex items-center gap-2 border-t p-2">
@@ -165,14 +276,15 @@ export function AppLayout() {
               title="Show my invite QR"
               onClick={() => setShowQr(true)}
             >
-              <QrCode className="size-4" />
+              <IconQrcode />
             </Button>
             <Button
               size="icon"
               variant="ghost"
+              title="Settings"
               onClick={() => navigate("/settings")}
             >
-              <Settings className="size-4" />
+              <IconSettings />
             </Button>
           </div>
         </aside>
@@ -182,6 +294,7 @@ export function AppLayout() {
         </main>
 
         <NewGroupDialog open={newGroup} onOpenChange={setNewGroup} />
+        <NewDirectMessageDialog open={newDm} onOpenChange={setNewDm} />
         {account && (
           <MyQrDialog
             npub={account.npub}

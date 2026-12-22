@@ -19,6 +19,7 @@ The app doubles as a check that the client has everything a full chat UI needs.
 | Public event verification and replacement | Shared `EventStore`                                                         |
 | Private message history                   | `group.store` (applesauce `AsyncRumorStore`)                                |
 | Group state and membership                | `group.groupData`, `Proposals`, `client.groups.commit()`                    |
+| Disbanded / removed groups                | `group.status`, `terminalTombstone`, `client.groups.destroy()`              |
 | Live groups and invitations               | `client.groups.connectAll()` / `disconnectAll()`, `client.invites.listen()` |
 | Media send, download and cache            | `client.media.send()` / `download()`, the client's `mediaCache`             |
 | Saving attachments                        | `safeMediaFilename()`                                                       |
@@ -50,7 +51,8 @@ The library owns per-group listener management; the app does not mirror it.
   KeyPackage published, keeps every group live (`connectAll()` before
   `loadAll()`; `stop()` calls `disconnectAll()` then `client.dispose()`), listens
   to the invite inbox, owns per-group chat window sizes, and collects background
-  warnings (including `loadFailed`) in `notices$`. It holds no group registry or
+  warnings (including `loadFailed`, and `disbanded` / `removed` group events) in
+  `notices$`. It holds no group registry or
   UI snapshot: groups come from `client.groups`.
   `signOut()` halts upkeep, waits for in-flight key-package work, `purge()`s
   every key package this device holds (kind 5 to its publication relays), then
@@ -60,7 +62,24 @@ The library owns per-group listener management; the app does not mirror it.
   (`signOut()` in `src/lib/accounts.ts`) runs `MarmotAccount.signOut()`, removes
   the account and its key from the account list, then calls this.
 - **actions/** — stateless `(client, group, …)` functions used by components via
-  `useAction`. Each exists because of a library gap listed below.
+  `useAction`. Most exist because of a library gap listed below.
+  `forgetGroup()` (group-admin.ts) is a guard over `client.groups.destroy()`: it
+  deletes a disbanded, removed or older-profile group's messages, media and
+  state from this device without publishing anything, and refuses groups the
+  account can still leave. `guards.ts` reads a disbanded group's name from its
+  retained state (`groupData` is null after disband) and who disbanded it from
+  `group.session.terminalTombstone`.
+- **direct-messages.ts** — the app's direct-message convention. Marmot has no
+  notion of a DM, so this is not a library gap: a group is a DM when it has
+  exactly two distinct admins, one or two members (the peer may not have
+  joined yet) and every member is an admin. `groupAdmins()` / `groupMembers()`
+  fall back to the retained state for disbanded groups, so a disbanded DM
+  stays a DM; `dmPeer()` is the admin who isn't this account. Nothing is
+  stored locally: if the peer leaves or is demoted, the group is shown as a
+  group. `createDirectMessage()` (actions/invites.ts) founds an unnamed group
+  with the peer's device as invitee and extra admin; the sidebar's "Direct
+  messages" / "Groups" tabs (`sidebarTab$`) split the list by this rule, and
+  DMs hide Invite and Promote/Demote so they don't silently become groups.
 - **types.ts** — concrete client/group types and display contracts.
 - **network.ts / relay-auth.ts** — Applesauce v7 implementation of
   `NostrNetworkInterface`, with operation-scoped NIP-42 and cancellation.

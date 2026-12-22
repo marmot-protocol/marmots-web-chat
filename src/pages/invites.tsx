@@ -12,7 +12,7 @@ export function InvitesPage() {
   const [showUnavailable, setShowUnavailable] = useState(false);
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-2 border-b p-3">
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
         <Button variant="ghost" size="icon" asChild>
           <Link to="/groups" aria-label="Back to groups">
             <IconArrowLeft />
@@ -21,7 +21,7 @@ export function InvitesPage() {
         <h1 className="font-semibold">Invites</h1>
         <div className="ml-auto flex items-center gap-2">
           <Label htmlFor="show-unavailable-invites" className="text-xs">
-            Show unavailable invites
+            Show unavailable
           </Label>
           <Switch
             id="show-unavailable-invites"
@@ -31,11 +31,7 @@ export function InvitesPage() {
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="mx-auto flex max-w-2xl flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            Review your pending group invites. Accept an invite to join the
-            group, or dismiss it to remove it from your inbox.
-          </p>
+        <div className="mx-auto max-w-2xl">
           <InvitesPanel showUnavailable={showUnavailable} />
         </div>
       </div>

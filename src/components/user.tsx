@@ -25,10 +25,7 @@ export function UserAvatar({
   className?: string;
 }) {
   const profile = useProfile(pubkey);
-  const rounded = cn(
-    "rounded-full overflow-hidden shrink-0 bg-muted",
-    className,
-  );
+  const classes = cn("overflow-hidden shrink-0 bg-muted", className);
   if (profile?.picture) {
     return (
       <img
@@ -36,13 +33,13 @@ export function UserAvatar({
         alt=""
         width={size}
         height={size}
-        className={rounded}
+        className={classes}
         style={{ width: size, height: size, objectFit: "cover" }}
       />
     );
   }
   return (
-    <span className={rounded} style={{ width: size, height: size }}>
+    <span className={classes} style={{ width: size, height: size }}>
       <Jdenticon value={pubkey} size={size} />
     </span>
   );

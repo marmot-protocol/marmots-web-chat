@@ -137,11 +137,7 @@ export function ForkGraph({
   const { placed, maxDepth, lanes } = useMemo(() => layout(view), [view]);
 
   if (!view.nodes.length) {
-    return (
-      <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
-        No fork history recorded yet.
-      </div>
-    );
+    return <p className="text-xs text-muted-foreground">None recorded</p>;
   }
 
   const width = MARGIN_X * 2 + maxDepth * COL_W + 2 * R + 40;
@@ -169,7 +165,7 @@ export function ForkGraph({
   });
 
   return (
-    <div className="overflow-auto rounded-md border bg-card">
+    <div className="overflow-auto">
       <svg
         width={width}
         height={height}
@@ -269,7 +265,7 @@ export function ForkGraph({
           );
         })}
       </svg>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 border-t px-3 py-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 text-xs text-muted-foreground">
         <Legend swatch="var(--primary)" label="canonical branch (you)" />
         <Legend swatch={TIP_COLOR} label="abandoned fork head" />
         <Legend swatch={FORK_COLOR} ring label="fork point" />

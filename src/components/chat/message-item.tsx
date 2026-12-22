@@ -113,14 +113,14 @@ export const MessageItem = memo(function MessageItem({
         >
           <div
             className={cn(
-              "inline-block rounded-2xl px-3 py-1.5 text-sm whitespace-pre-wrap break-words text-left cursor-default",
+              "inline-block px-3 py-1.5 text-sm whitespace-pre-wrap break-words text-left cursor-default",
               mine ? "bg-primary text-primary-foreground" : "bg-muted",
             )}
           >
             {replyToId && (
               <div
                 className={cn(
-                  "mb-1 rounded border-l-2 px-2 py-0.5 text-xs",
+                  "mb-1 border-l-2 px-2 py-0.5 text-xs",
                   mine
                     ? "border-primary-foreground/40 bg-primary-foreground/10"
                     : "border-foreground/30 bg-background/50",
@@ -189,7 +189,7 @@ export const MessageItem = memo(function MessageItem({
                 key={emoji}
                 disabled={readOnly}
                 onClick={() => react(emoji)}
-                className="rounded-full border bg-background px-1.5 py-0.5 text-xs hover:bg-accent"
+                className="bg-muted px-1.5 py-0.5 text-xs hover:bg-accent"
               >
                 {emoji} {count}
               </button>

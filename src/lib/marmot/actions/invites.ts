@@ -13,13 +13,19 @@ import type { AppGroup, AppMarmotClient } from "@/lib/marmot/types";
  * Create a group, optionally with founding members who receive Welcomes directly.
  * @param client - The account's Marmot client.
  * @param name - Group name.
- * @param options - Description, group relays (required), and founding KeyPackage events.
+ * @param options - Description, group relays (required), founding KeyPackage
+ * events, and admins besides the creator.
  * @returns The new group and warnings for founding Welcomes that failed to deliver.
  */
 export async function createGroup(
   client: AppMarmotClient,
   name: string,
-  options: { description?: string; relays: string[]; invitees?: NostrEvent[] },
+  options: {
+    description?: string;
+    relays: string[];
+    invitees?: NostrEvent[];
+    adminPubkeys?: string[];
+  },
 ): Promise<{ group: AppGroup; warnings: string[] }> {
   const relays = relaySet(options.relays);
   if (!relays.length) throw new Error("group needs at least one relay");
@@ -27,6 +33,7 @@ export async function createGroup(
     description: options.description,
     relays,
     invitees: options.invitees,
+    adminPubkeys: options.adminPubkeys,
   });
   // marmot-ts gap: pendingWelcomes are in memory only, so a failed founding
   // Welcome cannot be retried after a reload.
@@ -38,6 +45,30 @@ export async function createGroup(
       : [],
   );
   return { group, warnings };
+}
+
+/**
+ * Start a direct message: an unnamed group whose founding members are this
+ * account and one device of the peer, both admins (the app's DM convention,
+ * see `direct-messages.ts`).
+ * @param client - The account's Marmot client.
+ * @param keyPackageEvent - The peer device's KeyPackage event.
+ * @param relays - Group relays, usually the account's outbox relays.
+ * @returns The new group and warnings for a founding Welcome that failed to deliver.
+ */
+export async function createDirectMessage(
+  client: AppMarmotClient,
+  keyPackageEvent: NostrEvent,
+  relays: string[],
+): Promise<{ group: AppGroup; warnings: string[] }> {
+  const me = await client.signer.getPublicKey();
+  if (keyPackageEvent.pubkey === me)
+    throw new Error("you cannot start a direct message with yourself");
+  return createGroup(client, "", {
+    relays,
+    invitees: [keyPackageEvent],
+    adminPubkeys: [keyPackageEvent.pubkey],
+  });
 }
 
 /** Membership was committed, but at least one Welcome was not delivered. */
