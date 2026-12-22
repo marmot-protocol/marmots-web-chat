@@ -535,3 +535,58 @@ describe("account runtime and actions", () => {
     expect(client.groups.send).toHaveBeenCalledOnce();
   });
 });
+
+describe("sign out", () => {
+  it("deletes every local key package from relays, then stops the account", async () => {
+    const second = {
+      ...pkg(),
+      keyPackageRef: new Uint8Array([2]),
+    };
+    const { account, client, network } = fixture({ packages: [pkg(), second] });
+    await account.start();
+    expect(await client.keyPackages.list()).toHaveLength(2);
+
+    expect(await account.signOut()).toEqual([]);
+
+    expect(client.keyPackages.purge).toHaveBeenCalledTimes(2);
+    expect(await client.keyPackages.list()).toHaveLength(0);
+    expect(client.groups.disconnectAll).toHaveBeenCalled();
+    expect(client.dispose).toHaveBeenCalledOnce();
+    expect(network.close).toHaveBeenCalledOnce();
+    expect(client.groups.listenerCount()).toBe(0);
+  });
+
+  it("waits for in-flight upkeep so a package published during sign-out is deleted too", async () => {
+    const { account, client } = fixture();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ensure = client.keyPackages.ensurePublished.getMockImplementation()!;
+    client.keyPackages.ensurePublished.mockImplementationOnce(async () => {
+      await gate;
+      return ensure();
+    });
+    const started = account.start();
+    await vi.waitFor(() =>
+      expect(client.keyPackages.ensurePublished).toHaveBeenCalled(),
+    );
+    const signedOut = account.signOut();
+    release();
+    await started;
+    expect(await signedOut).toEqual([]);
+    expect(client.keyPackages.create).toHaveBeenCalledOnce();
+    expect(await client.keyPackages.list()).toHaveLength(0);
+    expect(client.keyPackages.ensurePublished).toHaveBeenCalledOnce();
+  });
+
+  it("reports packages it could not delete and still stops the account", async () => {
+    const { account, client, network } = fixture({ packages: [pkg()] });
+    await account.start();
+    client.keyPackages.purge.mockRejectedValueOnce(new Error("no relay acked"));
+
+    const failures = await account.signOut();
+
+    expect(failures).toEqual([expect.stringContaining("no relay acked")]);
+    expect(client.dispose).toHaveBeenCalledOnce();
+    expect(network.close).toHaveBeenCalledOnce();
+  });
+});

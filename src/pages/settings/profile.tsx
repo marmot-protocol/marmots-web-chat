@@ -2,13 +2,22 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { IconQrcode } from "@tabler/icons-react";
 
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user";
 import { MyQrDialog } from "@/components/marmot/my-qr-dialog";
-import { accounts } from "@/lib/accounts";
+import { accounts, signOut } from "@/lib/accounts";
 import { useAction } from "@/hooks/use-marmot";
 import { useSettings } from "@/pages/settings/context";
 
@@ -21,9 +30,14 @@ export function ProfileSettings() {
   );
   const navigate = useNavigate();
   const [showQr, setShowQr] = useState(false);
-  const signOut = () => {
-    accounts.clearActive();
-    navigate("/signin");
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const handleSignOut = async () => {
+    const active = accounts.active;
+    if (!active) return;
+    setSigningOut(true);
+    const warnings = await signOut(active, account);
+    navigate("/signin", { state: { signOutWarnings: warnings } });
   };
   return (
     <div className="flex flex-col gap-4">
@@ -82,12 +96,39 @@ export function ProfileSettings() {
           <h2 className="text-sm font-medium">Account</h2>
         </header>
         <div>
-          <Button variant="destructive" onClick={signOut}>
+          <Button variant="destructive" onClick={() => setConfirmSignOut(true)}>
             Sign out
           </Button>
         </div>
       </section>
       <MyQrDialog npub={account.npub} open={showQr} onOpenChange={setShowQr} />
+      <AlertDialog
+        open={confirmSignOut}
+        onOpenChange={(open) => !signingOut && setConfirmSignOut(open)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sign out of this device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This deletes this device&apos;s key packages from your relays and
+              removes the account, its private key, and all of its groups,
+              messages, invites and media from this browser. You stay a member
+              of your groups; signing in again here needs a new invite. Save
+              your private key first if you have no other copy.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={signingOut}>Cancel</AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={signingOut}
+              onClick={() => void handleSignOut()}
+            >
+              {signingOut ? "Signing out…" : "Sign out"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

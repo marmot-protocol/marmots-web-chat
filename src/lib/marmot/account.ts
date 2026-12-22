@@ -104,7 +104,9 @@ export class MarmotAccount {
   #relayListsAuthoritative = false;
   #relayListsPromise?: Promise<void>;
   #stopped = false;
+  #disposed = false;
   #startPromise?: Promise<void>;
+  readonly #keyPackageWork = new Set<Promise<void>>();
 
   readonly #onUnreadable = () =>
     this.notify("(dropped an unreadable group event)");
@@ -233,6 +235,64 @@ export class MarmotAccount {
    * account cannot restart. Persisted state and storage stay untouched.
    */
   stop(): void {
+    this.#halt();
+    if (this.#disposed) return;
+    this.#disposed = true;
+    for (const timeline of this.#timelines.values()) timeline.dispose();
+    this.#timelines.clear();
+    // Releases loaded groups (and their stores) without deleting state.
+    this.client.dispose();
+    this.network.close();
+  }
+
+  /**
+   * Delete every key package this device holds for the account: publish a
+   * NIP-09 deletion (kind 5) to the relays each was published to, then drop
+   * its private material. Background upkeep is halted first so nothing
+   * republishes a package, and the account is stopped afterwards whatever the
+   * outcome. Group memberships and local storage are left alone; the caller
+   * deletes storage once this resolves.
+   * @param timeoutMs - Upper bound for the relay deletions.
+   * @returns One line per key package that could not be deleted from relays.
+   */
+  async signOut(timeoutMs = 20_000): Promise<string[]> {
+    this.#halt();
+    const failures: string[] = [];
+    try {
+      await Promise.allSettled([...this.#keyPackageWork]);
+      const purge = async () => {
+        for (const pkg of await this.client.keyPackages.list()) {
+          try {
+            await this.client.keyPackages.purge(pkg.keyPackageRef);
+          } catch (error) {
+            failures.push(
+              `Key package ${bytesToHex(pkg.keyPackageRef).slice(0, 8)}…: ${errorText(error)}`,
+            );
+          }
+        }
+      };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<void>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("timed out deleting key packages")),
+          timeoutMs,
+        );
+      });
+      try {
+        await Promise.race([purge(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (error) {
+      failures.push(errorText(error));
+    } finally {
+      this.stop();
+    }
+    return failures;
+  }
+
+  /** Stop background work and live groups, keeping the client usable. */
+  #halt(): void {
     if (this.#stopped) return;
     this.#stopped = true;
     this.#abort.abort();
@@ -243,11 +303,6 @@ export class MarmotAccount {
     groups.off("updated", this.#onGroupsUpdated);
     groups.off("loadFailed", this.#onLoadFailed);
     groups.off("subscriptionEnded", this.#onSubscriptionEnded);
-    for (const timeline of this.#timelines.values()) timeline.dispose();
-    this.#timelines.clear();
-    // Releases loaded groups (and their stores) without deleting state.
-    this.client.dispose();
-    this.network.close();
   }
 
   async #restoreGroups(): Promise<void> {
@@ -457,7 +512,15 @@ export class MarmotAccount {
    * replaces an expired or consumed package, retries an unpublished one with
    * the same key material, follows relay changes, and is a no-op otherwise.
    */
-  async ensureKeyPackage(): Promise<void> {
+  ensureKeyPackage(): Promise<void> {
+    const work = this.#ensureKeyPackage();
+    this.#keyPackageWork.add(work);
+    const done = () => this.#keyPackageWork.delete(work);
+    work.then(done, done);
+    return work;
+  }
+
+  async #ensureKeyPackage(): Promise<void> {
     await this.#ensureRelayListsLoaded();
     if (this.#stopped) return;
     if (!this.outboxRelays$.value.length || !this.inboxRelays$.value.length) {

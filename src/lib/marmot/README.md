@@ -52,6 +52,13 @@ The library owns per-group listener management; the app does not mirror it.
   to the invite inbox, owns per-group chat window sizes, and collects background
   warnings (including `loadFailed`) in `notices$`. It holds no group registry or
   UI snapshot: groups come from `client.groups`.
+  `signOut()` halts upkeep, waits for in-flight key-package work, `purge()`s
+  every key package this device holds (kind 5 to its publication relays), then
+  stops. It does not leave groups.
+- **account-storage.ts** — `deleteAccountStorage(pubkey)` drops every
+  IndexedDB database and `localStorage` key under `marmot:<pubkey>`. Sign-out
+  (`signOut()` in `src/lib/accounts.ts`) runs `MarmotAccount.signOut()`, removes
+  the account and its key from the account list, then calls this.
 - **actions/** — stateless `(client, group, …)` functions used by components via
   `useAction`. Each exists because of a library gap listed below.
 - **types.ts** — concrete client/group types and display contracts.

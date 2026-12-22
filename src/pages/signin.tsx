@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,10 @@ import { DEFAULT_NEW_ACCOUNT_RELAY } from "@/lib/settings";
 
 export function SignInPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const signOutWarnings =
+    (location.state as { signOutWarnings?: string[] } | null)
+      ?.signOutWarnings ?? [];
   const [connecting, setConnecting] = useState(false);
   const [name, setName] = useState("");
   const [relay, setRelay] = useState(DEFAULT_NEW_ACCOUNT_RELAY);
@@ -132,6 +136,16 @@ export function SignInPage() {
             {connecting ? "Connecting…" : "Connect Nostr extension"}
           </Button>
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
+          {signOutWarnings.length > 0 && (
+            <div className="mt-3 flex flex-col gap-1 text-sm text-muted-foreground">
+              <p>Signed out, with some cleanup left undone:</p>
+              {signOutWarnings.map((warning) => (
+                <p key={warning} className="break-words text-xs">
+                  {warning}
+                </p>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

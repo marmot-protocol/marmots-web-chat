@@ -1,4 +1,8 @@
-import { AccountManager, type SerializedAccount } from "applesauce-accounts";
+import {
+  AccountManager,
+  type IAccount,
+  type SerializedAccount,
+} from "applesauce-accounts";
 import {
   ExtensionAccount,
   ReadonlyAccount,
@@ -12,6 +16,7 @@ import { map, Observable, of, shareReplay, switchMap } from "rxjs";
 
 import { eventStore } from "./nostr";
 import { createAccount, type NewAccountSetup } from "./marmot/setup";
+import { deleteAccountStorage } from "./marmot/account-storage";
 import type { MarmotAccount } from "./marmot/account";
 
 /** Account manager for local and NIP-07 extension identities. */
@@ -91,6 +96,40 @@ export async function connectExtensionAccount(): Promise<ExtensionAccount> {
   accounts.addAccount(account);
   accounts.setActive(account.id);
   return account;
+}
+
+/**
+ * Sign out and forget an account on this device: delete this device's key
+ * packages from relays (kind 5) and locally, stop its Marmot runtime, remove
+ * the account and its key from the account list, and delete all of its local
+ * Marmot data. Group memberships are not left; other members still see this
+ * device until an admin removes it. Steps that fail are reported, not thrown,
+ * so the account is always removed.
+ * @param account - The account to sign out.
+ * @param marmot - Its running Marmot runtime, if one was started.
+ * @returns Warnings for anything that could not be cleaned up.
+ */
+export async function signOut(
+  account: IAccount,
+  marmot: MarmotAccount | null,
+): Promise<string[]> {
+  const warnings: string[] = [];
+  if (marmot) {
+    const failures = await marmot.signOut();
+    if (failures.length)
+      warnings.push(
+        "Some key packages could not be deleted from relays; they stay discoverable until they expire.",
+        ...failures,
+      );
+  } else if (!(account instanceof ReadonlyAccount)) {
+    warnings.push(
+      "The account had not finished starting, so its key packages were not deleted from relays; they stay discoverable until they expire.",
+    );
+  }
+  if (accounts.active?.id === account.id) accounts.clearActive();
+  accounts.removeAccount(account);
+  warnings.push(...(await deleteAccountStorage(account.pubkey)));
+  return warnings;
 }
 
 /** An observable of the current active user (applesauce cast). */
